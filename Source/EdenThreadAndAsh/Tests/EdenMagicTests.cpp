@@ -1,0 +1,135 @@
+// Automation tests for Enzzo Magic Lab pure rules, rune combo recognizer, and cast FSM.
+// Mirrors src/test/spellRules.test.ts and smallmagic/combo.js behaviour 1:1.
+// Run headless:
+//   UnrealEditor-Cmd <uproject> -ExecCmds="Automation RunTests Eden.Magic" -TestExit="Automation Test Queue Empty" -nullrhi -unattended -nosplash -nopause -stdout
+#include "Misc/AutomationTest.h"
+#include "Magic/EnzzoMagicRules.h"
+#include "Magic/EnzzoRuneRecognizer.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEdenMagicSpellRulesTest, "Eden.Magic.SpellRules", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FEdenMagicSpellRulesTest::RunTest(const FString& Parameters)
+{
+	// 1. Charge grows with hold time and caps at full
+	TestEqual(TEXT("charge at 0s"), FEnzzoMagicRules::ChargeLevel(0.0f), 0.0f);
+	TestEqual(TEXT("charge at half"), FEnzzoMagicRules::ChargeLevel(FEnzzoMagicLabConfig::BlastChargeTimeSec * 0.5f), 0.5f, 1e-4f);
+	TestEqual(TEXT("charge caps at 1"), FEnzzoMagicRules::ChargeLevel(FEnzzoMagicLabConfig::BlastChargeTimeSec * 3.0f), 1.0f);
+
+	// 2. Charged blast is larger, slower, and stronger than a firebolt
+	const FEnzzoBlastParams Full = FEnzzoMagicRules::ComputeBlastParams(1.0f);
+	const FEnzzoBlastParams Min = FEnzzoMagicRules::ComputeBlastParams(0.0f);
+	const FEnzzoBlastParams Fire = FEnzzoMagicLabConfig::FireboltParams();
+
+	TestEqual(TEXT("full blast speed"), Full.SpeedMps, FEnzzoMagicLabConfig::BlastMaxSpeedMps, 1e-4f);
+	TestEqual(TEXT("full blast radius"), Full.RadiusM, FEnzzoMagicLabConfig::BlastMaxRadiusM, 1e-4f);
+	TestEqual(TEXT("full blast impulse"), Full.Impulse, FEnzzoMagicLabConfig::BlastMaxImpulse, 1e-4f);
+	TestEqual(TEXT("full blast damage"), Full.Damage, FEnzzoMagicLabConfig::BlastMaxDamage, 1e-4f);
+	TestEqual(TEXT("full blast size"), Full.SizeM, FEnzzoMagicLabConfig::BlastMaxSizeM, 1e-4f);
+
+	TestEqual(TEXT("min blast speed"), Min.SpeedMps, FEnzzoMagicLabConfig::BlastMinSpeedMps, 1e-4f);
+	TestTrue(TEXT("full blast slower than firebolt"), Full.SpeedMps < Fire.SpeedMps);
+	TestTrue(TEXT("full blast wider than firebolt"), Full.RadiusM > Fire.RadiusM);
+	TestTrue(TEXT("full blast stronger impulse than firebolt"), Full.Impulse > Fire.Impulse);
+	TestTrue(TEXT("min blast stronger impulse than firebolt"), Min.Impulse > Fire.Impulse);
+
+	// 3. Explosions weaken with distance and stop at radius
+	TestEqual(TEXT("falloff at center"), FEnzzoMagicRules::BlastFalloff(0.0f, 4.0f), 1.0f, 1e-4f);
+	TestEqual(TEXT("falloff at half radius"), FEnzzoMagicRules::BlastFalloff(2.0f, 4.0f), 0.65f, 1e-4f);
+	TestEqual(TEXT("falloff at radius"), FEnzzoMagicRules::BlastFalloff(4.0f, 4.0f), 0.0f, 1e-4f);
+	TestEqual(TEXT("falloff outside radius"), FEnzzoMagicRules::BlastFalloff(9.0f, 4.0f), 0.0f, 1e-4f);
+
+	// 4. A crate survives one firebolt and breaks on the second
+	const FEnzzoDamageResult FirstCrate = FEnzzoMagicRules::ApplyPropDamage(FEnzzoMagicLabConfig::CrateHp, Fire.Damage);
+	TestFalse(TEXT("crate survives first firebolt"), FirstCrate.bBroken);
+	const FEnzzoDamageResult SecondCrate = FEnzzoMagicRules::ApplyPropDamage(FirstCrate.RemainingHp, Fire.Damage);
+	TestTrue(TEXT("crate breaks on second firebolt"), SecondCrate.bBroken);
+
+	// 5. A full charged blast breaks a pillar outright, a firebolt does not
+	TestTrue(TEXT("full blast breaks pillar"), FEnzzoMagicRules::ApplyPropDamage(FEnzzoMagicLabConfig::PillarHp, Full.Damage).bBroken);
+	TestFalse(TEXT("firebolt does not break pillar"), FEnzzoMagicRules::ApplyPropDamage(FEnzzoMagicLabConfig::PillarHp, Fire.Damage).bBroken);
+
+	// 6. Cooldown fraction runs from 1 to 0
+	TestEqual(TEXT("cooldown full"), FEnzzoMagicRules::CooldownFraction(1.4f, 1.4f), 1.0f, 1e-4f);
+	TestEqual(TEXT("cooldown half"), FEnzzoMagicRules::CooldownFraction(0.7f, 1.4f), 0.5f, 1e-4f);
+	TestEqual(TEXT("cooldown ready"), FEnzzoMagicRules::CooldownFraction(0.0f, 1.4f), 0.0f, 1e-4f);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEdenMagicRuneRecognizerTest, "Eden.Magic.RuneRecognizer", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FEdenMagicRuneRecognizerTest::RunTest(const FString& Parameters)
+{
+	FEnzzoRuneRecognizer Rec;
+
+	// sunder: Vael tap, Orun tap, Vael tap -> explosion
+	Rec.Press(EEnzzoRuneKey::Vael, 0.0);
+	TestNull(TEXT("step 1 incomplete"), Rec.Release(EEnzzoRuneKey::Vael, 0.1));
+	Rec.Press(EEnzzoRuneKey::Orun, 0.3);
+	TestNull(TEXT("step 2 incomplete"), Rec.Release(EEnzzoRuneKey::Orun, 0.4));
+	Rec.Press(EEnzzoRuneKey::Vael, 0.6);
+	const FEnzzoRuneCombo* Sunder = Rec.Release(EEnzzoRuneKey::Vael, 0.7);
+	TestNotNull(TEXT("sunder recognized"), Sunder);
+	if (Sunder)
+	{
+		TestEqual(TEXT("sunder id"), Sunder->Id, FName(TEXT("sunder")));
+		TestEqual(TEXT("sunder spell"), Sunder->SpellId, FName(TEXT("explosion")));
+	}
+
+	// hourglass: Vael hold >= 0.6s, then Orun tap -> time
+	Rec.Press(EEnzzoRuneKey::Vael, 2.0);
+	TestNull(TEXT("hold step 1 incomplete"), Rec.Release(EEnzzoRuneKey::Vael, 2.65));
+	Rec.Press(EEnzzoRuneKey::Orun, 2.9);
+	const FEnzzoRuneCombo* Hourglass = Rec.Release(EEnzzoRuneKey::Orun, 3.0);
+	TestNotNull(TEXT("hourglass recognized"), Hourglass);
+	if (Hourglass)
+	{
+		TestEqual(TEXT("hourglass spell"), Hourglass->SpellId, FName(TEXT("time")));
+	}
+
+	// Gap timeout (> 1.2s) forgets partial sequence
+	Rec.Press(EEnzzoRuneKey::Orun, 5.0);
+	Rec.Release(EEnzzoRuneKey::Orun, 5.1);
+	TestEqual(TEXT("1 partial sign"), Rec.GetProgress(5.5).Signs.Num(), 1);
+	TestFalse(TEXT("not stale yet at 1.0s"), Rec.Tick(6.1));
+	TestTrue(TEXT("stale after 1.2s"), Rec.Tick(6.4));
+	TestEqual(TEXT("cleared after timeout"), Rec.GetProgress(6.4).Signs.Num(), 0);
+
+	// Grimoire has 9 pages
+	TestEqual(TEXT("9 grimoire pages"), FEnzzoRuneRecognizer::DefaultGrimoirePages().Num(), 9);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEdenMagicCastStateTest, "Eden.Magic.CastStateMachine", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FEdenMagicCastStateTest::RunTest(const FString& Parameters)
+{
+	FEnzzoCastStateSnapshot S;
+	TestEqual(TEXT("starts ready"), (int32)S.Name, (int32)EEnzzoLabCastState::Ready);
+
+	// Gathering enters Charging
+	S = FEnzzoRuneRecognizer::NextCastState(S, { 0.3f, false, 0.0f }, 0.05f);
+	TestEqual(TEXT("enters charging"), (int32)S.Name, (int32)EEnzzoLabCastState::Charging);
+
+	// Dropping gather without kick or flow enters Interrupted
+	S = FEnzzoRuneRecognizer::NextCastState(S, { 0.0f, false, 0.0f }, 0.05f);
+	TestEqual(TEXT("enters interrupted"), (int32)S.Name, (int32)EEnzzoLabCastState::Interrupted);
+
+	// Stays interrupted for < 0.7s, then returns to Ready
+	S = FEnzzoRuneRecognizer::NextCastState(S, { 0.0f, false, 0.0f }, 0.3f);
+	TestEqual(TEXT("stays interrupted"), (int32)S.Name, (int32)EEnzzoLabCastState::Interrupted);
+	S = FEnzzoRuneRecognizer::NextCastState(S, { 0.0f, false, 0.0f }, 0.5f);
+	TestEqual(TEXT("returns to ready"), (int32)S.Name, (int32)EEnzzoLabCastState::Ready);
+
+	// Flow enters Releasing and stays for ReleaseShownSec after ending
+	S = FEnzzoRuneRecognizer::NextCastState(S, { 0.0f, true, 0.0f }, 0.05f);
+	TestEqual(TEXT("flow enters releasing"), (int32)S.Name, (int32)EEnzzoLabCastState::Releasing);
+	S = FEnzzoRuneRecognizer::NextCastState(S, { 0.0f, false, 0.0f }, 0.1f);
+	TestEqual(TEXT("holds releasing briefly"), (int32)S.Name, (int32)EEnzzoLabCastState::Releasing);
+	S = FEnzzoRuneRecognizer::NextCastState(S, { 0.0f, false, 0.0f }, 0.3f);
+	TestEqual(TEXT("back to ready after release window"), (int32)S.Name, (int32)EEnzzoLabCastState::Ready);
+
+	return true;
+}
+
+#endif
