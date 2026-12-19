@@ -1,0 +1,9 @@
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+Content/
+SourceArt/
+*.bak*
+.DS_Store
+*.png

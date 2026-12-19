@@ -1,0 +1,536 @@
+#include "Characters/EdenPlayerCharacter.h"
+#include "Magic/EnzzoMagicComponent.h"
+#include "Camera/CameraComponent.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Components/WorldPartitionStreamingSourceComponent.h"
+#include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
+#include "Weapons/EdenArrowProjectile.h"
+#include "Bosses/EdenBossCharacter.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Kismet/GameplayStatics.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/DecalComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/PrimitiveComponent.h"
+#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
+#include "UObject/ConstructorHelpers.h"
+#include "World/EdenSurfaceMasks.h"
+
+AEdenPlayerCharacter::AEdenPlayerCharacter()
+{
+	PrimaryActorTick.bCanEverTick = true;
+
+	bUseControllerRotationPitch = false;
+	bUseControllerRotationYaw = false;
+	bUseControllerRotationRoll = false;
+
+	GetCharacterMovement()->bOrientRotationToMovement = true;
+	GetCharacterMovement()->RotationRate = FRotator(0.0f, 500.0f, 0.0f);
+	GetCharacterMovement()->JumpZVelocity = 500.f;
+	GetCharacterMovement()->AirControl = 0.35f;
+	GetCharacterMovement()->MaxWalkSpeed = 500.f;
+	TerrainStreamingSource = CreateDefaultSubobject<UWorldPartitionStreamingSourceComponent>(TEXT("TerrainStreamingSource"));
+
+	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
+	CameraBoom->SetupAttachment(RootComponent);
+	CameraBoom->TargetArmLength = 400.0f;
+	CameraBoom->bUsePawnControlRotation = true;
+	CameraBoom->SocketOffset = FVector(0.f, 65.f, 25.f); // Over-the-shoulder for archery
+
+	if (GetMesh())
+	{
+		GetMesh()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+		GetMesh()->bReceivesDecals = false; // snow-trail decals must not paint the character body
+	}
+
+	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
+	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
+	FollowCamera->bUsePawnControlRotation = false;
+
+	CurrentHealth = MaxHealth;
+	CurrentStamina = MaxStamina;
+	ArrowProjectileClass = AEdenArrowProjectile::StaticClass();
+	MagicComponent = CreateDefaultSubobject<UEnzzoMagicComponent>(TEXT("EnzzoMagic"));
+
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SnowDecalFinder(TEXT("/Game/Maps/Eden_World_v1_3_Assets/FrostPeaks/M_SnowTrailDecal.M_SnowTrailDecal"));
+	if (SnowDecalFinder.Succeeded())
+	{
+		SnowTrailDecalMaterial = SnowDecalFinder.Object;
+	}
+	static ConstructorHelpers::FObjectFinder<UMaterialParameterCollection> SnowMPCFinder(TEXT("/Game/Maps/Eden_World_v1_3_Assets/FrostPeaks/MPC_EdenSnow.MPC_EdenSnow"));
+	if (SnowMPCFinder.Succeeded())
+	{
+		SnowMPC = SnowMPCFinder.Object;
+	}
+}
+
+void AEdenPlayerCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// Keep the pawn stationary while its streaming source loads the surrounding terrain.
+	bTerrainStreamingReady = false;
+	GetCharacterMovement()->SetMovementMode(MOVE_None);
+
+	if (USkeletalMeshComponent* CharMesh = GetMesh())
+	{
+		BaseMeshRelativeLocation = CharMesh->GetRelativeLocation();
+		bCapturedBaseMeshLocation = true;
+	}
+	bHasLastSnowTrail = false;
+	CurrentSnowSinkCm = 0.0f;
+
+	// Keep snow-trail decals off the character body and the bow (BowMesh is a Blueprint component).
+	if (USkeletalMeshComponent* DecalMesh = GetMesh())
+	{
+		DecalMesh->SetReceivesDecals(false);
+	}
+	TArray<UPrimitiveComponent*> PrimComps;
+	GetComponents<UPrimitiveComponent>(PrimComps);
+	for (UPrimitiveComponent* Prim : PrimComps)
+	{
+		if (Prim && Prim->GetName().Contains(TEXT("BowMesh")))
+		{
+			Prim->SetReceivesDecals(false);
+		}
+	}
+
+	if (APlayerController* PlayerController = Cast<APlayerController>(Controller))
+	{
+		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PlayerController->GetLocalPlayer()))
+		{
+			if (DefaultMappingContext)
+			{
+				Subsystem->AddMappingContext(DefaultMappingContext, 0);
+			}
+			if (MagicComponent)
+			{
+				MagicComponent->AddMagicMappingContext(Subsystem);
+			}
+		}
+	}
+}
+
+void AEdenPlayerCharacter::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+
+	if (!bTerrainStreamingReady)
+	{
+		if (TerrainStreamingSource && TerrainStreamingSource->IsStreamingCompleted())
+		{
+			bTerrainStreamingReady = true;
+			ConsumeMovementInputVector();
+			GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+		}
+		else
+		{
+			return;
+		}
+	}
+
+	// Stamina regeneration
+	if (!bIsDodging && CurrentStamina < MaxStamina)
+	{
+		CurrentStamina = FMath::Min(MaxStamina, CurrentStamina + (StaminaRegenRate * DeltaTime));
+	}
+
+	// Bow charging
+	if (bIsAiming)
+	{
+		ChargeTime = FMath::Min(MaxChargeTime, ChargeTime + DeltaTime);
+	}
+
+	UpdateSnowAndTrail(DeltaTime);
+}
+
+void AEdenPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
+{
+	Super::SetupPlayerInputComponent(PlayerInputComponent);
+
+	if (UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent))
+	{
+		if (MoveAction)
+		{
+			EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &AEdenPlayerCharacter::Move);
+		}
+		if (LookAction)
+		{
+			EnhancedInputComponent->BindAction(LookAction, ETriggerEvent::Triggered, this, &AEdenPlayerCharacter::Look);
+		}
+		if (FireBowAction)
+		{
+			EnhancedInputComponent->BindAction(FireBowAction, ETriggerEvent::Started, this, &AEdenPlayerCharacter::StartFireBow);
+			EnhancedInputComponent->BindAction(FireBowAction, ETriggerEvent::Completed, this, &AEdenPlayerCharacter::ReleaseFireBow);
+		}
+		if (DodgeAction)
+		{
+			EnhancedInputComponent->BindAction(DodgeAction, ETriggerEvent::Started, this, &AEdenPlayerCharacter::PerformDodge);
+		}
+		if (AbilityXAction)
+		{
+			EnhancedInputComponent->BindAction(AbilityXAction, ETriggerEvent::Started, this, &AEdenPlayerCharacter::CastAbilityX);
+		}
+		if (AbilityYAction)
+		{
+			EnhancedInputComponent->BindAction(AbilityYAction, ETriggerEvent::Started, this, &AEdenPlayerCharacter::CastAbilityY);
+		}
+		if (FinisherAction)
+		{
+			EnhancedInputComponent->BindAction(FinisherAction, ETriggerEvent::Started, this, &AEdenPlayerCharacter::TryFinisher);
+		}
+		if (MagicComponent)
+		{
+			MagicComponent->BindMagicInput(EnhancedInputComponent);
+		}
+	}
+}
+
+void AEdenPlayerCharacter::Move(const FInputActionValue& Value)
+{
+	if (bIsDodging) return;
+
+	FVector2D MovementVector = Value.Get<FVector2D>();
+
+	if (Controller != nullptr)
+	{
+		const FRotator Rotation = Controller->GetControlRotation();
+		const FRotator YawRotation(0, Rotation.Yaw, 0);
+
+		const FVector ForwardDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
+		const FVector RightDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
+
+		AddMovementInput(ForwardDirection, MovementVector.Y);
+		AddMovementInput(RightDirection, MovementVector.X);
+	}
+}
+
+void AEdenPlayerCharacter::Look(const FInputActionValue& Value)
+{
+	FVector2D LookAxisVector = Value.Get<FVector2D>();
+
+	if (Controller != nullptr)
+	{
+		AddControllerYawInput(LookAxisVector.X);
+		AddControllerPitchInput(LookAxisVector.Y);
+	}
+}
+
+void AEdenPlayerCharacter::StartFireBow()
+{
+	if (bIsDodging) return;
+	if (MagicComponent) MagicComponent->InterruptCast();
+	bIsAiming = true;
+	ChargeTime = 0.0f;
+	GetCharacterMovement()->MaxWalkSpeed = 250.f; // Slower movement while drawing bow
+}
+
+void AEdenPlayerCharacter::ReleaseFireBow()
+{
+	if (!bIsAiming) return;
+	bIsAiming = false;
+	GetCharacterMovement()->MaxWalkSpeed = 500.f;
+
+	const float ChargePercent = FMath::Clamp(ChargeTime / MaxChargeTime, 0.2f, 1.0f);
+	SpawnArrow(1.0f * ChargePercent, 1.0f * ChargePercent, 0.0f);
+	ChargeTime = 0.0f;
+}
+
+void AEdenPlayerCharacter::PerformDodge()
+{
+	if (bIsDodging || CurrentStamina < 25.0f) return;
+	if (MagicComponent) MagicComponent->InterruptCast();
+
+	CurrentStamina -= 25.0f;
+	bIsDodging = true;
+	bIsAiming = false;
+
+	const FVector LaunchVelocity = GetActorForwardVector() * 1200.0f + FVector(0.f, 0.f, 150.f);
+	LaunchCharacter(LaunchVelocity, true, true);
+
+	GetWorldTimerManager().SetTimer(DodgeTimerHandle, this, &AEdenPlayerCharacter::ResetDodge, 0.6f, false);
+}
+
+void AEdenPlayerCharacter::ResetDodge()
+{
+	bIsDodging = false;
+}
+
+void AEdenPlayerCharacter::CastAbilityX() // Volley (Spread Shot)
+{
+	if (CurrentStamina < 30.0f) return;
+	CurrentStamina -= 30.0f;
+
+	SpawnArrow(0.8f, 1.0f, -12.0f);
+	SpawnArrow(1.0f, 1.0f, 0.0f);
+	SpawnArrow(0.8f, 1.0f, 12.0f);
+}
+
+void AEdenPlayerCharacter::CastAbilityY() // Heavy Piercing Shot
+{
+	if (CurrentStamina < 40.0f) return;
+	CurrentStamina -= 40.0f;
+
+	SpawnArrow(2.5f, 1.5f, 0.0f);
+}
+
+void AEdenPlayerCharacter::TryFinisher()
+{
+	TArray<AActor*> OverlappingActors;
+	TArray<TEnumAsByte<EObjectTypeQuery>> ObjectTypes;
+	ObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECollisionChannel::ECC_Pawn));
+
+	UKismetSystemLibrary::SphereOverlapActors(
+		GetWorld(),
+		GetActorLocation(),
+		350.0f,
+		ObjectTypes,
+		AEdenBossCharacter::StaticClass(),
+		TArray<AActor*>(),
+		OverlappingActors
+	);
+
+	for (AActor* Actor : OverlappingActors)
+	{
+		if (AEdenBossCharacter* Boss = Cast<AEdenBossCharacter>(Actor))
+		{
+			if (Boss->bIsStaggered)
+			{
+				Boss->ExecuteFinisher(800.0f);
+				break;
+			}
+		}
+	}
+}
+
+void AEdenPlayerCharacter::SpawnArrow(float DamageMultiplier, float SpeedMultiplier, float SpreadAngleDeg)
+{
+	if (!ArrowProjectileClass) return;
+
+	// Fire in the character facing direction (not camera look direction) with clean muzzle clearance
+	FRotator LaunchRot = GetActorRotation();
+	LaunchRot.Pitch = 0.0f;
+	LaunchRot.Roll = 0.0f;
+	LaunchRot.Yaw += SpreadAngleDeg;
+
+	const FVector LaunchDir = LaunchRot.Vector();
+	const FVector MuzzleLocation = GetActorLocation() + (LaunchDir * 135.0f) + FVector(0.f, 0.f, 55.0f);
+
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.Owner = this;
+	SpawnParams.Instigator = this;
+	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	if (AEdenArrowProjectile* Projectile = GetWorld()->SpawnActor<AEdenArrowProjectile>(ArrowProjectileClass, MuzzleLocation, LaunchRot, SpawnParams))
+	{
+		Projectile->BaseDamage *= DamageMultiplier;
+		Projectile->StaggerDamage *= DamageMultiplier;
+	}
+}
+
+float AEdenPlayerCharacter::ComputeSnowDepthAt(const FVector& WorldPos, const FVector& FloorNormal, const AActor* FloorActor) const
+{
+	// Only accumulate snow on upward-facing snow surfaces (never on vertical bare black granite cliffs!)
+	const float Up = FMath::Clamp(FloorNormal.Z, 0.0f, 1.0f);
+	if (Up < 0.66f)
+	{
+		return 0.0f;
+	}
+
+	// Never sink inside buildings, roads, bridges, or town structures
+	if (FloorActor)
+	{
+		const FString ActorName = FloorActor->GetName();
+		if (ActorName.Contains(TEXT("Town")) || ActorName.Contains(TEXT("Road")) || ActorName.Contains(TEXT("House")) ||
+			ActorName.Contains(TEXT("Bridge")) || ActorName.Contains(TEXT("Village")) || ActorName.Contains(TEXT("Kingdom")) ||
+			ActorName.Contains(TEXT("Castle")) || ActorName.Contains(TEXT("Siphon")))
+		{
+			return 0.0f;
+		}
+	}
+
+	// HLSL-style smoothstep that also works when A > B (FMath::SmoothStep returns 0/1 the wrong way round for A > B).
+	auto SmoothStepAB = [](float A, float B, float X)
+	{
+		const float T = FMath::Clamp((X - A) / (B - A), 0.0f, 1.0f);
+		return T * T * (3.0f - 2.0f * T);
+	};
+
+	// v1.4: snow comes from snow_share_mask (painted snow + deep-snow basins/passes, Blender Builder), the same data the ground
+	// material M_EdenBiomes_v1_3_Canopy now samples (T_EdenSnowShare). The procedural frost ellipse is gone. No data = no snow.
+	const FEdenSurfaceMasks& Masks = FEdenSurfaceMasks::Get();
+	if (!Masks.IsValid())
+	{
+		return 0.0f;
+	}
+	const float Share = Masks.SampleSnowShare(WorldPos.X, WorldPos.Y);
+	if (Share < SnowSurfaceMinShare)
+	{
+		return 0.0f;
+	}
+	const float ShareRamp = FMath::Lerp(SnowDepthMinFraction, 1.0f, SmoothStepAB(SnowSurfaceMinShare, FMath::Max(SnowDepthFullShare, SnowSurfaceMinShare + 0.01f), Share));
+
+	// Soft snowdrift variation (flat hollows hold deeper knee-to-waist drifts, steep ridges hold shallow snow)
+	const float SlopeFactor = SmoothStepAB(0.66f, 0.90f, Up);
+	const float DriftNoise = FMath::Max(0.55f + 0.45f * (0.5f + 0.5f * FMath::Sin(WorldPos.X * 0.0012f + FMath::Cos(WorldPos.Y * 0.0011f) * 1.7f)),
+	                                    Masks.SampleSnowDepth(WorldPos.X, WorldPos.Y));   // deep-snow basins/passes hold at least their baked drift
+
+	// Strictly capped at MaxSnowSinkCm (~55cm = waist-high max on 176cm character; NEVER over waist!)
+	const float Depth = ShareRamp * SlopeFactor * DriftNoise * MaxSnowSinkCm;
+	return FMath::Clamp(Depth, 0.0f, MaxSnowSinkCm);
+}
+
+float AEdenPlayerCharacter::ComputeSandSlowAt(const FVector& WorldPos, const AActor* FloorActor, float* OutWeight) const
+{
+	if (OutWeight) { *OutWeight = 0.0f; }
+	// Only on the landscape itself (rocks, roads, bridges, buildings and water in the desert never slow you).
+	if (!FloorActor || !FloorActor->GetClass()->GetName().Contains(TEXT("Landscape")))
+	{
+		return 0.0f;
+	}
+	const FEdenSurfaceMasks& Masks = FEdenSurfaceMasks::Get();
+	const float Weight = Masks.SampleSandWeight(WorldPos.X, WorldPos.Y);
+	if (OutWeight) { *OutWeight = Weight; }
+	if (Weight < SandSlowMinWeight)
+	{
+		return 0.0f;
+	}
+	return FMath::Clamp(SandMaxSlow, 0.0f, 0.9f) * FMath::Clamp(Weight, 0.0f, 1.0f);
+}
+
+void AEdenPlayerCharacter::UpdateSnowAndTrail(float DeltaTime)
+{
+	UWorld* World = GetWorld();
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+	if (!World || !MoveComp)
+	{
+		return;
+	}
+
+	const float HalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 88.0f;
+	const FVector FootPos = GetActorLocation() - FVector(0.0f, 0.0f, HalfHeight);
+
+	float TargetSinkCm = 0.0f;
+	float TargetSandSlow = 0.0f;
+	FVector SurfaceNormal = FVector::UpVector;
+
+	if (MoveComp->IsMovingOnGround() && MoveComp->CurrentFloor.bBlockingHit)
+	{
+		const FHitResult& FloorHit = MoveComp->CurrentFloor.HitResult;
+		SurfaceNormal = FloorHit.ImpactNormal;
+		TargetSinkCm = ComputeSnowDepthAt(FloorHit.ImpactPoint, SurfaceNormal, FloorHit.GetActor());
+		TargetSandSlow = ComputeSandSlowAt(FloorHit.ImpactPoint, FloorHit.GetActor(), &CurrentSandWeight);
+	}
+	else
+	{
+		CurrentSandWeight = 0.0f;
+	}
+
+	// Smooth snow sink capped strictly at waist height (MaxSnowSinkCm)
+	CurrentSnowSinkCm = FMath::FInterpTo(CurrentSnowSinkCm, TargetSinkCm, DeltaTime, 6.0f);
+	CurrentSnowSinkCm = FMath::Clamp(CurrentSnowSinkCm, 0.0f, MaxSnowSinkCm);
+
+	if (USkeletalMeshComponent* CharMesh = GetMesh())
+	{
+		if (!bCapturedBaseMeshLocation)
+		{
+			BaseMeshRelativeLocation = CharMesh->GetRelativeLocation();
+			bCapturedBaseMeshLocation = true;
+		}
+		FVector NewRel = BaseMeshRelativeLocation;
+		NewRel.Z = BaseMeshRelativeLocation.Z - CurrentSnowSinkCm;
+		CharMesh->SetRelativeLocation(NewRel);
+	}
+
+	// Deep-snow slow debuff: 0 below DeepSnowSlowMinDepthCm, linear up to DeepSnowMaxSlow at DeepSnowSlowMaxDepthCm,
+	// eased (~0.3 s) and applied as a multiplier on whatever base MaxWalkSpeed is currently set (bow draw, sprint, ...).
+	{
+		float TargetSlow = 0.0f;
+		if (DeepSnowSlowMaxDepthCm > DeepSnowSlowMinDepthCm && TargetSinkCm >= DeepSnowSlowMinDepthCm)
+		{
+			const float Alpha = FMath::Clamp((TargetSinkCm - DeepSnowSlowMinDepthCm) / (DeepSnowSlowMaxDepthCm - DeepSnowSlowMinDepthCm), 0.0f, 1.0f);
+			TargetSlow = FMath::Clamp(DeepSnowMaxSlow, 0.0f, 0.9f) * Alpha;
+		}
+		// Sand slow shares the same easing and base-speed bookkeeping; snow and sand never overlap, so the larger one wins.
+		TargetSlow = FMath::Max(TargetSlow, TargetSandSlow);
+		constexpr float SnowSlowEaseSpeed = 10.0f; // FInterpTo rate: ~0.3 s to settle
+		CurrentSnowSlow = FMath::FInterpTo(CurrentSnowSlow, TargetSlow, DeltaTime, SnowSlowEaseSpeed);
+		if (TargetSlow <= 0.0f && CurrentSnowSlow < 0.001f)
+		{
+			CurrentSnowSlow = 0.0f;
+		}
+
+		// If anything else wrote MaxWalkSpeed since our last write, that value is the new base speed.
+		const float CurrentSpeed = MoveComp->MaxWalkSpeed;
+		if (SnowAppliedWalkSpeed < 0.0f || !FMath::IsNearlyEqual(CurrentSpeed, SnowAppliedWalkSpeed, 0.01f))
+		{
+			SnowBaseWalkSpeed = CurrentSpeed;
+		}
+		const float NewSpeed = SnowBaseWalkSpeed * (1.0f - CurrentSnowSlow);
+		MoveComp->MaxWalkSpeed = NewSpeed;
+		SnowAppliedWalkSpeed = NewSpeed;
+	}
+
+	// Update MPC_EdenSnow with live foot position & normalized snow depth
+	if (SnowMPC)
+	{
+		if (UMaterialParameterCollectionInstance* MPCInst = World->GetParameterCollectionInstance(SnowMPC))
+		{
+			const float DepthNorm = (MaxSnowSinkCm > 1.0f) ? FMath::Clamp(CurrentSnowSinkCm / MaxSnowSinkCm, 0.0f, 1.0f) : 0.0f;
+			MPCInst->SetVectorParameterValue(FName(TEXT("PlayerPos")), FLinearColor(FootPos.X, FootPos.Y, FootPos.Z, DepthNorm));
+		}
+	}
+
+	// Stamp persistent carved snow trail whenever snow is ankle/knee/waist deep (>= 16cm)!
+	if (CurrentSnowSinkCm >= 16.0f && SnowTrailDecalMaterial)
+	{
+		const float DistSq = bHasLastSnowTrail ? FVector::DistSquared2D(FootPos, LastSnowTrailLocation) : FLT_MAX;
+		if (DistSq >= SnowTrailSpacingCm * SnowTrailSpacingCm)
+		{
+			FVector MoveDir = GetVelocity();
+			MoveDir.Z = 0.0f;
+			const float Yaw = (MoveDir.SizeSquared2D() > 25.0f) ? MoveDir.Rotation().Yaw : GetActorRotation().Yaw;
+
+			const float DepthFrac = FMath::Clamp(CurrentSnowSinkCm / FMath::Max(1.0f, MaxSnowSinkCm), 0.3f, 1.0f);
+			const FVector DecalSize(85.0f, 48.0f + 22.0f * DepthFrac, 58.0f + 24.0f * DepthFrac);
+			const FRotator DecalRot(-90.0f, Yaw, 0.0f);
+
+			constexpr int32 MaxTrailDecals = 96;
+			UDecalComponent* Decal = nullptr;
+			if (SnowTrailDecalPool.Num() < MaxTrailDecals)
+			{
+				Decal = UGameplayStatics::SpawnDecalAtLocation(
+					World,
+					SnowTrailDecalMaterial,
+					DecalSize,
+					FootPos,
+					DecalRot,
+					0.0f
+				);
+				if (Decal)
+				{
+					Decal->SetFadeScreenSize(0.0005f);
+					SnowTrailDecalPool.Add(Decal);
+				}
+			}
+			else
+			{
+				Decal = SnowTrailDecalPool[SnowTrailPoolIndex % MaxTrailDecals];
+				SnowTrailPoolIndex = (SnowTrailPoolIndex + 1) % MaxTrailDecals;
+				if (IsValid(Decal))
+				{
+					Decal->SetWorldLocationAndRotation(FootPos, DecalRot);
+					Decal->DecalSize = DecalSize;
+					Decal->MarkRenderStateDirty();
+				}
+			}
+
+			LastSnowTrailLocation = FootPos;
+			bHasLastSnowTrail = true;
+		}
+	}
+}

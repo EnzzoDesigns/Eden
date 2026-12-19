@@ -1,0 +1,433 @@
+#include "UI/EdenHUD.h"
+#include "Containers/Ticker.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+
+#include "Blueprint/UserWidget.h"
+#include "Components/InputComponent.h"
+#include "Engine/GameInstance.h"
+#include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "TimerManager.h"
+#include "UnrealClient.h"
+#include "UI/EdenLocationWidget.h"
+#include "UI/EdenMinimapComponent.h"
+#include "UI/EdenMinimapWidget.h"
+#include "UI/EdenQuestLineSubsystem.h"
+#include "UI/EdenQuestLineWidget.h"
+#include "UI/EdenZoneBannerWidget.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Button.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/TextBlock.h"
+#include "Input/EdenInputBindings.h"
+#include "UI/EdenAbilityBarWidget.h"
+#include "UI/EdenControlsWidget.h"
+
+namespace
+{
+	template <typename TWidget>
+	TWidget* CreateEdenWidget(APlayerController* PC, const TSoftClassPtr<TWidget>& SoftClass, int32 ZOrder)
+	{
+		UClass* Class = SoftClass.IsNull() ? nullptr : SoftClass.LoadSynchronous();
+		if (!Class) { Class = TWidget::StaticClass(); }
+		TWidget* W = CreateWidget<TWidget>(PC, Class);
+		if (W) { W->AddToViewport(ZOrder); }
+		return W;
+	}
+}
+
+AEdenHUD::AEdenHUD()
+{
+	Minimap = CreateDefaultSubobject<UEdenMinimapComponent>(TEXT("Minimap"));
+	MinimapWidgetClass = TSoftClassPtr<UEdenMinimapWidget>(FSoftObjectPath(TEXT("/Game/UI/Minimap/WBP_Minimap.WBP_Minimap_C")));
+	QuestLineWidgetClass = TSoftClassPtr<UEdenQuestLineWidget>(FSoftObjectPath(TEXT("/Game/UI/Minimap/WBP_QuestLine.WBP_QuestLine_C")));
+	ZoneBannerWidgetClass = TSoftClassPtr<UEdenZoneBannerWidget>(FSoftObjectPath(TEXT("/Game/UI/Zones/WBP_ZoneBanner.WBP_ZoneBanner_C")));
+	DefaultQuestTitle = NSLOCTEXT("Eden", "DefaultQuestTitle", "The Living Canopy");
+	DefaultQuestObjective = NSLOCTEXT("Eden", "DefaultQuestObjective", "Meet with the Forest Wardens");
+	LegacyHudClass = TSoftClassPtr<UUserWidget>(FSoftObjectPath(TEXT("/Game/UI/RPG/WBP_RPGHud.WBP_RPGHud_C")));
+	LegacyMenuClass = TSoftClassPtr<UUserWidget>(FSoftObjectPath(TEXT("/Game/UI/RPG/WBP_RPGMenu.WBP_RPGMenu_C")));
+}
+
+void AEdenHUD::BeginPlay()
+{
+	Super::BeginPlay();
+
+	APlayerController* PC = PlayerOwner;
+	if (!PC || !PC->IsLocalController()) { return; }
+
+	// Placeholder quest until a quest system exists.
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UEdenQuestLineSubsystem* Quest = GI->GetSubsystem<UEdenQuestLineSubsystem>())
+		{
+			if (!Quest->HasQuest() && !DefaultQuestTitle.IsEmpty())
+			{
+				ApplyQuest(DefaultQuestTitle, DefaultQuestObjective, DefaultQuestPOI);
+			}
+		}
+	}
+
+	MinimapWidget = CreateEdenWidget<UEdenMinimapWidget>(PC, MinimapWidgetClass, 10);
+	if (MinimapWidget) { MinimapWidget->SetMinimapComponent(Minimap); }
+	QuestLineWidget = CreateEdenWidget<UEdenQuestLineWidget>(PC, QuestLineWidgetClass, 10);
+	LocationWidget = CreateEdenWidget<UEdenLocationWidget>(PC, LocationWidgetClass, 10);
+	ZoneBanner = CreateEdenWidget<UEdenZoneBannerWidget>(PC, ZoneBannerWidgetClass, 20);
+	if (bUseRoundAbilityBar)
+	{
+		AbilityBar = CreateWidget<UEdenAbilityBarWidget>(PC, UEdenAbilityBarWidget::StaticClass());
+		if (AbilityBar) { AbilityBar->AddToViewport(10); AbilityBar->ApplyViewportPlacement(); }
+		LegacyHudClass.LoadSynchronous();
+		LegacyMenuClass.LoadSynchronous();
+		GetWorldTimerManager().SetTimer(LegacyPollHandle, this, &AEdenHUD::PollLegacyUI, 0.25f, true, 0.05f);
+		UE_LOG(LogTemp, Log, TEXT("EdenHUD: round ability bar %s"), AbilityBar ? TEXT("created") : TEXT("FAILED"));
+	}
+	UE_LOG(LogTemp, Log, TEXT("EdenHUD: BeginPlay minimap=%s questline=%s location=%s banner=%s"),
+		MinimapWidget ? *MinimapWidget->GetClass()->GetName() : TEXT("null"),
+		QuestLineWidget ? *QuestLineWidget->GetClass()->GetName() : TEXT("null"),
+		LocationWidget ? *LocationWidget->GetClass()->GetName() : TEXT("null"),
+		ZoneBanner ? *ZoneBanner->GetClass()->GetName() : TEXT("null"));
+
+	// Test aid: -EdenUIShots=3,6,12 takes screenshots (with UI) at those seconds after BeginPlay.
+	FString ShotList;
+	if (FParse::Value(FCommandLine::Get(), TEXT("EdenUIShots="), ShotList, false))
+	{
+		TArray<FString> Parts;
+		ShotList.ParseIntoArray(Parts, TEXT(","), true);
+		for (const FString& Part : Parts)
+		{
+			const float Seconds = FCString::Atof(*Part);
+			if (Seconds <= 0.f) { continue; }
+			FTimerHandle Handle;
+			GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [Seconds]()
+			{
+				const FString Name = FString::Printf(TEXT("EdenUI_%05.1fs"), Seconds);
+				FScreenshotRequest::RequestScreenshot(Name, /*bShowUI*/ true, /*bAddFilenameSuffix*/ false);
+				UE_LOG(LogTemp, Log, TEXT("EdenHUD: screenshot requested %s"), *Name);
+			}), Seconds, false);
+		}
+	}
+
+	// Test aid: -EdenUICmds="0.4;Fly|2;edenshot Name|3;BugItGo x y z pitch yaw 0|50;quit" runs console commands / named UI screenshots
+	// at those seconds after BeginPlay (used by tools/eden_v1_3_run_after_handoff.sh). "edenshot <Name>" saves Saved/Screenshots/<platform>/<Name>.
+	FString CmdList;
+	if (FParse::Value(FCommandLine::Get(), TEXT("EdenUICmds="), CmdList, false))
+	{
+		TArray<FString> Entries;
+		CmdList.ParseIntoArray(Entries, TEXT("|"), true);
+		for (const FString& Entry : Entries)
+		{
+			FString TimeStr, Cmd;
+			if (!Entry.Split(TEXT(";"), &TimeStr, &Cmd)) { continue; }
+			const float Seconds = FCString::Atof(*TimeStr);
+			// Real-time core ticker (not the world timer) so the plan keeps running while the game is paused by the menu.
+			TWeakObjectPtr<AEdenHUD> WeakThis(this);
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis, Cmd](float) -> bool
+			{
+				AEdenHUD* Self = WeakThis.Get();
+				if (!Self) { return false; }
+				if (Cmd.StartsWith(TEXT("edenshot ")))
+				{
+					const FString Name = Cmd.RightChop(9).TrimStartAndEnd();
+					FScreenshotRequest::RequestScreenshot(Name, /*bShowUI*/ true, /*bAddFilenameSuffix*/ false);
+					UE_LOG(LogTemp, Log, TEXT("EdenHUD: screenshot requested %s"), *Name);
+				}
+				else if (Self->PlayerOwner)
+				{
+					UE_LOG(LogTemp, Log, TEXT("EdenHUD: console command '%s'"), *Cmd);
+					Self->PlayerOwner->ConsoleCommand(Cmd, /*bWriteToLog*/ true);
+				}
+				return false; // one shot
+			}), FMath::Max(0.05f, Seconds));
+		}
+	}
+
+	if (bBindZoomKeys)
+	{
+		EnableInput(PC);
+		if (InputComponent)
+		{
+			InputComponent->BindKey(EKeys::Equals, IE_Pressed, this, &AEdenHUD::ZoomIn);
+			InputComponent->BindKey(EKeys::Add, IE_Pressed, this, &AEdenHUD::ZoomIn);
+			InputComponent->BindKey(EKeys::Hyphen, IE_Pressed, this, &AEdenHUD::ZoomOut);
+			InputComponent->BindKey(EKeys::Subtract, IE_Pressed, this, &AEdenHUD::ZoomOut);
+			// Rotate-with-camera toggle for testing (spec: "a later option").
+			InputComponent->BindKey(EKeys::Backslash, IE_Pressed, this, &AEdenHUD::ToggleOrientation);
+		}
+	}
+}
+
+void AEdenHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (MinimapWidget) { MinimapWidget->RemoveFromParent(); }
+	if (QuestLineWidget) { QuestLineWidget->RemoveFromParent(); }
+	if (LocationWidget) { LocationWidget->RemoveFromParent(); }
+	if (ZoneBanner) { ZoneBanner->RemoveFromParent(); }
+	GetWorldTimerManager().ClearTimer(LegacyPollHandle);
+	if (AbilityBar) { AbilityBar->RemoveFromParent(); }
+	if (ControlsWidget) { ControlsWidget->OnClosed.RemoveAll(this); ControlsWidget->RemoveFromParent(); }
+	Super::EndPlay(EndPlayReason);
+}
+
+void AEdenHUD::ZoomIn() { if (Minimap) { Minimap->ZoomIn(); } }
+void AEdenHUD::ZoomOut() { if (Minimap) { Minimap->ZoomOut(); } }
+void AEdenHUD::ToggleOrientation() { if (Minimap) { Minimap->ToggleOrientation(); } }
+
+void AEdenHUD::ShowZoneBanner(const FText& Title, const FText& Subtitle)
+{
+	// Skip while a cutscene is playing.
+	if (PlayerOwner && PlayerOwner->bCinematicMode) { UE_LOG(LogTemp, Log, TEXT("EdenHUD: banner skipped (cinematic)")); return; }
+	UE_LOG(LogTemp, Log, TEXT("EdenHUD: ShowZoneBanner '%s' / '%s' (widget %s)"), *Title.ToString(), *Subtitle.ToString(), ZoneBanner ? TEXT("ok") : TEXT("null"));
+	if (ZoneBanner) { ZoneBanner->ShowBanner(Title, Subtitle); }
+}
+
+void AEdenHUD::ApplyQuest(const FText& Title, const FText& Objective, FName ObjectivePOI)
+{
+	UGameInstance* GI = GetGameInstance();
+	UEdenQuestLineSubsystem* Quest = GI ? GI->GetSubsystem<UEdenQuestLineSubsystem>() : nullptr;
+	if (!Quest) { return; }
+	Quest->SetQuest(Title, Objective);
+
+	FVector Loc;
+	if (!ObjectivePOI.IsNone() && Minimap)
+	{
+		// POIs are loaded in the component's BeginPlay, which runs before the owning actor's BeginPlay body continues.
+		if (Minimap->FindPOILocation(ObjectivePOI, Loc))
+		{
+			UE_LOG(LogTemp, Log, TEXT("EdenHUD: quest '%s' objective POI %s at %s"), *Title.ToString(), *ObjectivePOI.ToString(), *Loc.ToString());
+			Quest->SetObjectiveLocation(Loc);
+			return;
+		}
+		UE_LOG(LogTemp, Warning, TEXT("EdenHUD: quest POI %s not found in DT_MapPOI"), *ObjectivePOI.ToString());
+	}
+	Quest->ClearObjectiveLocation();
+}
+
+// ---------------------------------------------------------------- round ability bar + Controls page
+
+void AEdenHUD::PollLegacyUI()
+{
+	UClass* HudClass = LegacyHudClass.Get();
+	if (HudClass)
+	{
+		TArray<UUserWidget*> Found;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(this, Found, HudClass, false);
+		for (UUserWidget* W : Found)
+		{
+			if (!W) { continue; }
+			// The old rectangular row (BOW / VOLLEY / PIERCE / DASH / WARD / VESSEL / MENU). Collapsed, not deleted: bUseRoundAbilityBar=false brings it back.
+			if (UWidget* Row = W->GetWidgetFromName(TEXT("SkillBarBorder")))
+			{
+				if (Row->GetVisibility() != ESlateVisibility::Collapsed)
+				{
+					Row->SetVisibility(ESlateVisibility::Collapsed);
+					if (!bLoggedLegacyHidden) { UE_LOG(LogTemp, Log, TEXT("EdenHUD: legacy skill row collapsed (%s)"), *W->GetName()); bLoggedLegacyHidden = true; }
+				}
+			}
+			if (AbilityBar)
+			{
+				if (UTextBlock* Pot = Cast<UTextBlock>(W->GetWidgetFromName(TEXT("Txt_PotionBtn"))))
+				{
+					const FString S = Pot->GetText().ToString();
+					int32 Open = INDEX_NONE, Close = INDEX_NONE;
+					S.FindLastChar(TEXT('('), Open);
+					S.FindLastChar(TEXT(')'), Close);
+					AbilityBar->SetVesselCount(Open != INDEX_NONE && Close > Open ? S.Mid(Open + 1, Close - Open - 1).TrimStartAndEnd() : FString());
+				}
+			}
+		}
+	}
+
+	// Add a CONTROLS tab to the pause menu (runtime only; the WBP asset is not changed).
+	UClass* MenuClass = LegacyMenuClass.Get();
+	if (!MenuClass) { return; }
+	InjectedMenus.RemoveAll([](const TWeakObjectPtr<UUserWidget>& Ptr) { return !Ptr.IsValid(); });
+	TArray<UUserWidget*> Menus;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(this, Menus, MenuClass, false);
+	for (UUserWidget* Menu : Menus)
+	{
+		if (!Menu || !Menu->WidgetTree || InjectedMenus.Contains(Menu)) { continue; }
+		UHorizontalBox* Tabs = Cast<UHorizontalBox>(Menu->GetWidgetFromName(TEXT("TabBarHBox")));
+		if (!Tabs) { continue; }
+		UButton* Ref = Cast<UButton>(Menu->GetWidgetFromName(TEXT("Btn_Tab_Settings")));
+		UTextBlock* RefText = Cast<UTextBlock>(Menu->GetWidgetFromName(TEXT("Txt_Btn_Tab_Settings")));
+		UButton* Btn = Menu->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Btn_Tab_Controls_Eden"));
+		if (Ref) { Btn->SetStyle(Ref->GetStyle()); }
+		UTextBlock* Txt = Menu->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Txt_Btn_Tab_Controls_Eden"));
+		Txt->SetText(NSLOCTEXT("Eden", "ControlsTab", "CONTROLS"));
+		if (RefText)
+		{
+			Txt->SetFont(RefText->GetFont());
+			Txt->SetColorAndOpacity(RefText->GetColorAndOpacity());
+			Txt->SetJustification(ETextJustify::Center);
+		}
+		Btn->AddChild(Txt);
+		if (UHorizontalBoxSlot* NewSlot = Tabs->AddChildToHorizontalBox(Btn))
+		{
+			if (UHorizontalBoxSlot* RefSlot = Ref ? Cast<UHorizontalBoxSlot>(Ref->Slot) : nullptr)
+			{
+				NewSlot->SetPadding(RefSlot->GetPadding());
+				NewSlot->SetSize(RefSlot->GetSize());
+				NewSlot->SetHorizontalAlignment(RefSlot->GetHorizontalAlignment());
+				NewSlot->SetVerticalAlignment(RefSlot->GetVerticalAlignment());
+			}
+		}
+		Btn->OnClicked.AddDynamic(this, &AEdenHUD::OpenControls);
+		InjectedMenus.Add(Menu);
+		UE_LOG(LogTemp, Log, TEXT("EdenHUD: CONTROLS tab added to %s"), *Menu->GetName());
+	}
+}
+
+UUserWidget* AEdenHUD::FindOpenMenu() const
+{
+	UClass* MenuClass = LegacyMenuClass.Get();
+	if (!MenuClass) { return nullptr; }
+	TArray<UUserWidget*> Menus;
+	UWidgetBlueprintLibrary::GetAllWidgetsOfClass(this, Menus, MenuClass, false);
+	for (UUserWidget* M : Menus)
+	{
+		if (M && M->IsInViewport() && M->IsVisible()) { return M; }
+	}
+	return nullptr;
+}
+
+void AEdenHUD::OpenControls()
+{
+	APlayerController* PC = PlayerOwner;
+	if (!PC) { return; }
+	if (!ControlsWidget)
+	{
+		ControlsWidget = CreateWidget<UEdenControlsWidget>(PC, UEdenControlsWidget::StaticClass());
+		if (!ControlsWidget) { return; }
+		ControlsWidget->OnClosed.AddUObject(this, &AEdenHUD::HandleControlsClosed);
+	}
+	if (!ControlsWidget->IsInViewport())
+	{
+		bCursorBeforeControls = PC->bShowMouseCursor;
+		ControlsWidget->AddToViewport(200);
+	}
+	ControlsWidget->Refresh();
+	FInputModeUIOnly Mode;
+	if (UButton* First = ControlsWidget->GetFirstFocusTarget()) { Mode.SetWidgetToFocus(First->TakeWidget()); }
+	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	PC->SetInputMode(Mode);
+	PC->bShowMouseCursor = true;
+	UE_LOG(LogTemp, Log, TEXT("EdenHUD: Controls page opened"));
+}
+
+void AEdenHUD::CloseControls()
+{
+	if (ControlsWidget && ControlsWidget->IsInViewport()) { ControlsWidget->Close(); }
+}
+
+void AEdenHUD::HandleControlsClosed()
+{
+	APlayerController* PC = PlayerOwner;
+	if (!PC) { return; }
+	if (UUserWidget* Menu = FindOpenMenu())
+	{
+		FInputModeGameAndUI Mode;
+		Mode.SetWidgetToFocus(Menu->TakeWidget());
+		Mode.SetHideCursorDuringCapture(false);
+		PC->SetInputMode(Mode);
+		PC->bShowMouseCursor = true;
+	}
+	else
+	{
+		PC->SetInputMode(FInputModeGameOnly());
+		PC->bShowMouseCursor = bCursorBeforeControls;
+	}
+	UE_LOG(LogTemp, Log, TEXT("EdenHUD: Controls page closed"));
+}
+
+namespace
+{
+	bool ParseEdenDevice(const FString& S, EEdenInputDevice& Out)
+	{
+		if (S.StartsWith(TEXT("pad"), ESearchCase::IgnoreCase) || S.StartsWith(TEXT("game"), ESearchCase::IgnoreCase) || S.StartsWith(TEXT("con"), ESearchCase::IgnoreCase)) { Out = EEdenInputDevice::Gamepad; return true; }
+		if (S.StartsWith(TEXT("k"), ESearchCase::IgnoreCase) || S.StartsWith(TEXT("mouse"), ESearchCase::IgnoreCase)) { Out = EEdenInputDevice::KeyboardMouse; return true; }
+		return false;
+	}
+	UEdenInputBindingsSubsystem* EdenBindingsOf(const AActor* A)
+	{
+		UGameInstance* GI = A ? A->GetGameInstance() : nullptr;
+		return GI ? GI->GetSubsystem<UEdenInputBindingsSubsystem>() : nullptr;
+	}
+}
+
+void AEdenHUD::EdenControls() { OpenControls(); }
+void AEdenHUD::EdenControlsClose() { CloseControls(); }
+
+void AEdenHUD::EdenInputDevice(const FString& Device)
+{
+	UEdenInputBindingsSubsystem* B = EdenBindingsOf(this);
+	if (!B) { return; }
+	EEdenInputDevice D;
+	if (Device.StartsWith(TEXT("auto"), ESearchCase::IgnoreCase)) { B->ForceDevice(B->GetLastDevice(), false); }
+	else if (ParseEdenDevice(Device, D)) { B->ForceDevice(D, true); }
+	UE_LOG(LogTemp, Log, TEXT("EdenInput: device now %s"), B->GetLastDevice() == EEdenInputDevice::Gamepad ? TEXT("Gamepad") : TEXT("KeyboardMouse"));
+}
+
+void AEdenHUD::EdenRebind(const FString& Action, const FString& Device, const FString& KeyName)
+{
+	UEdenInputBindingsSubsystem* B = EdenBindingsOf(this);
+	EEdenBarAction A; EEdenInputDevice D;
+	const FKey Key(*KeyName);
+	if (!B || !FEdenBindingSet::FindAction(FName(*Action), A) || !ParseEdenDevice(Device, D) || !Key.IsValid())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("EdenInput: usage EdenRebind <Bow|Volley|Pierce|Dash|Ward|Vessel|Menu> <Pad|Kb> <KeyName> (got '%s' '%s' '%s')"), *Action, *Device, *KeyName);
+		return;
+	}
+	FString Msg;
+	const EEdenRebindResult R = B->Rebind(A, D, Key, &Msg);
+	UE_LOG(LogTemp, Log, TEXT("EdenInput: EdenRebind result=%d '%s'"), (int32)R, *Msg);
+	if (ControlsWidget) { ControlsWidget->Refresh(); }
+}
+
+void AEdenHUD::EdenControlsCapture(const FString& Action, const FString& Device)
+{
+	EEdenBarAction A; EEdenInputDevice D;
+	if (!FEdenBindingSet::FindAction(FName(*Action), A) || !ParseEdenDevice(Device, D)) { return; }
+	OpenControls();
+	if (ControlsWidget) { ControlsWidget->BeginCapture(A, D); }
+}
+
+void AEdenHUD::EdenBindingsReset()
+{
+	if (UEdenInputBindingsSubsystem* B = EdenBindingsOf(this)) { B->ResetToDefaults(); }
+	if (ControlsWidget) { ControlsWidget->Refresh(); }
+}
+
+void AEdenHUD::EdenBindingsDump()
+{
+	UEdenInputBindingsSubsystem* B = EdenBindingsOf(this);
+	if (!B) { return; }
+	const FEdenBindingSet& S = B->GetBindings();
+	for (const FEdenBarActionDef& X : FEdenBindingSet::Defs())
+	{
+		UE_LOG(LogTemp, Log, TEXT("EdenInput: %s pad=%s kb=%s badge=%s"), *X.Id.ToString(),
+			*FEdenBindingSet::BadgeText(S.Gamepad[(int32)X.Action]), *FEdenBindingSet::BadgeText(S.Keyboard[(int32)X.Action]),
+			AbilityBar ? *AbilityBar->CurrentBadge(X.Action) : TEXT("(no bar)"));
+	}
+	TMap<FKey, FKey> Remap; TSet<FKey> Swallow;
+	S.BuildRoutes(Remap, Swallow);
+	for (const TPair<FKey, FKey>& P : Remap) { UE_LOG(LogTemp, Log, TEXT("EdenInput: route %s -> %s"), *P.Key.ToString(), *P.Value.ToString()); }
+	for (const FKey& K : Swallow) { UE_LOG(LogTemp, Log, TEXT("EdenInput: swallow %s"), *K.ToString()); }
+}
+
+void AEdenHUD::EdenBarDebug()
+{
+	if (!AbilityBar) { UE_LOG(LogTemp, Log, TEXT("EdenBarDebug: no bar")); return; }
+	const FGeometry& G = AbilityBar->GetCachedGeometry();
+	const FVector2D Abs = FVector2D(G.GetAbsolutePosition());
+	const FVector2D AbsSz = FVector2D(G.GetAbsoluteSize());
+	FVector2D VP = FVector2D::ZeroVector;
+	if (GEngine && GEngine->GameViewport) { GEngine->GameViewport->GetViewportSize(VP); }
+	UE_LOG(LogTemp, Log, TEXT("EdenBarDebug: inViewport=%d vis=%d paints=%d slots=%d absPos=%s absSize=%s localSize=%s viewport=%s"),
+		AbilityBar->IsInViewport() ? 1 : 0, (int32)AbilityBar->GetVisibility(), AbilityBar->GetPaintCount(), AbilityBar->GetSlotCount(),
+		*Abs.ToString(), *AbsSz.ToString(), *FVector2D(G.GetLocalSize()).ToString(), *VP.ToString());
+}

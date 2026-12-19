@@ -1,0 +1,8 @@
+{
+  "agent": {
+    "command": "/Users/enzzodesigns/.nodejs/bin/opencode",
+    "arguments": [
+      "acp"
+    ]
+  }
+}
