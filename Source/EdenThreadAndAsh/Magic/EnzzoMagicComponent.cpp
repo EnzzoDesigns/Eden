@@ -1010,7 +1010,7 @@ bool UEnzzoMagicComponent::LaunchLabProjectile(EEnzzoMagicLabSpell Kind, const F
 		? Spells[0].Impact.Get()
 		: (Spells.Num() > 2 ? Spells[2].Impact.Get() : nullptr);
 
-	Proj->ConfigureLabProjectile(Kind, Params, LifeSec, Trail, Impact);
+	Proj->ConfigureLabProjectile(Kind, Params, Dir, LifeSec, Trail, Impact);
 	UGameplayStatics::FinishSpawningActor(Proj, SpawnTransform);
 	return true;
 }

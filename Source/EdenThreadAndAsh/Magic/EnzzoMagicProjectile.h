@@ -27,6 +27,7 @@ public:
 	void ConfigureLabProjectile(
 		EEnzzoMagicLabSpell InKind,
 		const FEnzzoBlastParams& InParams,
+		const FVector& InLaunchDirection,
 		float InLifeSeconds,
 		UNiagaraSystem* InTrail,
 		UNiagaraSystem* InImpact,

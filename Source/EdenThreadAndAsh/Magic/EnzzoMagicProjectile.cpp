@@ -44,6 +44,7 @@ AEnzzoMagicProjectile::AEnzzoMagicProjectile()
 	Movement->InitialSpeed = 4000.0f;
 	Movement->MaxSpeed = 4000.0f;
 	Movement->ProjectileGravityScale = 0.0f;
+	Movement->bInitialVelocityInLocalSpace = false;
 	Movement->bRotationFollowsVelocity = false;
 	Movement->bShouldBounce = false;
 
@@ -73,6 +74,7 @@ void AEnzzoMagicProjectile::Configure(EEnzzoElement InElement, float InDamage, f
 void AEnzzoMagicProjectile::ConfigureLabProjectile(
 	EEnzzoMagicLabSpell InKind,
 	const FEnzzoBlastParams& InParams,
+	const FVector& InLaunchDirection,
 	float InLifeSeconds,
 	UNiagaraSystem* InTrail,
 	UNiagaraSystem* InImpact,
@@ -103,10 +105,12 @@ void AEnzzoMagicProjectile::ConfigureLabProjectile(
 	}
 
 	const float SpeedCm = InParams.SpeedCmPerSec();
+	const FVector LaunchDir = InLaunchDirection.GetSafeNormal(UE_SMALL_NUMBER, GetActorForwardVector());
+	Movement->bInitialVelocityInLocalSpace = false;
 	Movement->InitialSpeed = SpeedCm;
 	Movement->MaxSpeed = SpeedCm;
 	Movement->ProjectileGravityScale = 0.0f;
-	Movement->Velocity = GetActorForwardVector() * SpeedCm;
+	Movement->Velocity = LaunchDir * SpeedCm;
 
 	if (InTrail)
 	{
