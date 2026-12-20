@@ -2,31 +2,43 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
-#include "Materials/MaterialInstanceDynamic.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInterface.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "UObject/ConstructorHelpers.h"
 
 AEdenMagicVfxActor::AEdenMagicVfxActor()
 {
 	PrimaryActorTick.bCanEverTick = true;
-
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylFinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 
-	auto MakePart = [this](const TCHAR* Name, UStaticMesh* Mesh) -> UStaticMeshComponent*
-	{
-		UStaticMeshComponent* C = CreateDefaultSubobject<UStaticMeshComponent>(Name);
-		C->SetupAttachment(RootComponent);
-		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		C->SetCastShadow(false);
-		C->SetReceivesDecals(false);
-		if (Mesh) { C->SetStaticMesh(Mesh); }
-		return C;
-	};
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneF(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	if (PlaneF.Succeeded()) { PlaneMesh = PlaneF.Object; }
 
-	CoreMesh  = MakePart(TEXT("VfxCore"),  SphereFinder.Succeeded() ? SphereFinder.Object : nullptr);
-	RingMeshA = MakePart(TEXT("VfxRingA"), CylFinder.Succeeded() ? CylFinder.Object : nullptr);
-	RingMeshB = MakePart(TEXT("VfxRingB"), CylFinder.Succeeded() ? CylFinder.Object : nullptr);
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FireM(TEXT("/Game/Fantastic_Village_Pack/materials/MI_FX_fire.MI_FX_fire"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SmokeM(TEXT("/Game/Fantastic_Village_Pack/materials/MI_FX_smoke.MI_FX_smoke"));
+	if (FireM.Succeeded())  { FireSpriteMat = FireM.Object; }
+	if (SmokeM.Succeeded()) { SmokeSpriteMat = SmokeM.Object; }
+
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> FI(TEXT("/Game/Magic/VFX/NS_Enzzo_FireImpact.NS_Enzzo_FireImpact"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> FT(TEXT("/Game/Magic/VFX/NS_Enzzo_FireTrail.NS_Enzzo_FireTrail"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> CI(TEXT("/Game/Magic/VFX/NS_Enzzo_FrostImpact.NS_Enzzo_FrostImpact"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> CT(TEXT("/Game/Magic/VFX/NS_Enzzo_FrostTrail.NS_Enzzo_FrostTrail"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> GV(TEXT("/Game/Magic/VFX/NS_Enzzo_GravityDistortion.NS_Enzzo_GravityDistortion"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> GA(TEXT("/Game/Magic/VFX/NS_Enzzo_MagicGather.NS_Enzzo_MagicGather"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> CC(TEXT("/Game/Magic/VFX/NS_Enzzo_CastingCircle.NS_Enzzo_CastingCircle"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> RO(TEXT("/Game/Magic/VFX/NS_Enzzo_RuneOrbit.NS_Enzzo_RuneOrbit"));
+
+	if (FI.Succeeded()) { FireImpactVfx = FI.Object; }
+	if (FT.Succeeded()) { FireTrailVfx = FT.Object; }
+	if (CI.Succeeded()) { FrostImpactVfx = CI.Object; }
+	if (CT.Succeeded()) { FrostTrailVfx = CT.Object; }
+	if (GV.Succeeded()) { GravityVfx = GV.Object; }
+	if (GA.Succeeded()) { GatherVfx = GA.Object; }
+	if (CC.Succeeded()) { CircleVfx = CC.Object; }
+	if (RO.Succeeded()) { RuneOrbitVfx = RO.Object; }
 }
 
 AEdenMagicVfxActor* AEdenMagicVfxActor::SpawnEffect(
@@ -49,71 +61,124 @@ AEdenMagicVfxActor* AEdenMagicVfxActor::SpawnEffect(
 	return Fx;
 }
 
+void AEdenMagicVfxActor::SpawnTranslucentPlumes(UMaterialInterface* Mat, int32 Count, float SpreadCm, float ScaleMin, float ScaleMax, float RiseSpeed)
+{
+	if (!PlaneMesh || !Mat) { return; }
+	for (int32 i = 0; i < Count; ++i)
+	{
+		const float Angle = (2.0f * PI * i) / FMath::Max(1, Count) + FMath::FRandRange(-0.35f, 0.35f);
+		const float Dist = FMath::FRandRange(SpreadCm * 0.2f, SpreadCm);
+		const FVector Offset(FMath::Cos(Angle) * Dist, FMath::Sin(Angle) * Dist, FMath::FRandRange(15.f, 70.f));
+
+		UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(this);
+		Comp->SetStaticMesh(PlaneMesh);
+		Comp->SetMaterial(0, Mat);
+		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Comp->SetCastShadow(false);
+		Comp->SetReceivesDecals(false);
+		Comp->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
+		Comp->SetRelativeLocation(Offset);
+		Comp->SetRelativeScale3D(FVector(ScaleMin));
+		Comp->RegisterComponent();
+
+		FPlumeState St;
+		St.Comp = Comp;
+		St.Velocity = FVector(FMath::Cos(Angle) * SpreadCm * 1.4f, FMath::Sin(Angle) * SpreadCm * 1.4f, RiseSpeed + FMath::FRandRange(0.f, 120.f));
+		St.StartScale = ScaleMin;
+		St.EndScale = ScaleMax;
+		Plumes.Add(St);
+	}
+}
+
 void AEdenMagicVfxActor::InitPreset(EEdenVfxPreset InPreset, const FVector& InDir, float InRadiusCm, const FLinearColor& InColor)
 {
 	Preset = InPreset;
 	Dir = InDir;
-	TargetRadiusCm = FMath::Max(60.0f, InRadiusCm);
-
-	auto Tint = [](UStaticMeshComponent* Comp, const FLinearColor& Col, float Emissive)
-	{
-		if (!Comp) { return; }
-		if (UMaterialInstanceDynamic* M = Comp->CreateAndSetMaterialInstanceDynamic(0))
-		{
-			M->SetVectorParameterValue(TEXT("BaseColor"), Col);
-			M->SetVectorParameterValue(TEXT("Color"), Col);
-			M->SetVectorParameterValue(TEXT("EmissiveColor"), Col * Emissive);
-		}
-	};
+	TargetRadiusCm = FMath::Max(80.0f, InRadiusCm);
+	UWorld* World = GetWorld();
+	const FVector Loc = GetActorLocation();
+	const FRotator Rot = Dir.Rotation();
 
 	switch (Preset)
 	{
-	case EEdenVfxPreset::ExplosionBurst:
-		Duration = 0.65f;
-		Tint(CoreMesh,  FLinearColor(1.0f, 0.55f, 0.12f, 0.85f), 8.0f);
-		Tint(RingMeshA, FLinearColor(1.0f, 0.28f, 0.05f, 0.85f), 6.0f);
-		Tint(RingMeshB, FLinearColor(1.0f, 0.85f, 0.35f, 0.85f), 9.0f);
+	case EEdenVfxPreset::FireboltBurst:
+		Duration = 0.75f;
+		if (World)
+		{
+			if (FireImpactVfx) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FireImpactVfx, Loc, Rot, FVector(1.8f)); }
+			if (FireTrailVfx)  { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FireTrailVfx, Loc, Rot, FVector(1.4f)); }
+		}
+		SpawnTranslucentPlumes(FireSpriteMat, 3, 55.f, 0.7f, 1.8f, 160.f);
+		SpawnTranslucentPlumes(SmokeSpriteMat, 3, 75.f, 0.9f, 2.4f, 210.f);
 		break;
 
-	case EEdenVfxPreset::FireboltBurst:
-		Duration = 0.38f;
-		Tint(CoreMesh,  FLinearColor(1.0f, 0.52f, 0.10f, 0.85f), 7.0f);
-		Tint(RingMeshA, FLinearColor(1.0f, 0.82f, 0.30f, 0.80f), 6.0f);
-		RingMeshB->SetVisibility(false);
+	case EEdenVfxPreset::ExplosionBurst:
+		Duration = 1.25f;
+		if (World)
+		{
+			if (FireImpactVfx) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FireImpactVfx, Loc, FRotator::ZeroRotator, FVector(4.0f)); }
+			if (GravityVfx)    { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, GravityVfx, Loc, FRotator::ZeroRotator, FVector(3.2f)); }
+			if (CircleVfx)     { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, CircleVfx, Loc + FVector(0, 0, 14.f), FRotator::ZeroRotator, FVector(3.8f)); }
+			if (RuneOrbitVfx)  { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, RuneOrbitVfx, Loc + FVector(0, 0, 60.f), FRotator::ZeroRotator, FVector(2.8f)); }
+		}
+		// Small Magic-style billowing fire + smoke plumes
+		SpawnTranslucentPlumes(FireSpriteMat, 6, TargetRadiusCm * 0.35f, 1.5f, 4.2f, 280.f);
+		SpawnTranslucentPlumes(SmokeSpriteMat, 6, TargetRadiusCm * 0.45f, 2.0f, 5.5f, 340.f);
 		break;
 
 	case EEdenVfxPreset::WindGustRings:
-		Duration = 0.55f;
-		CoreMesh->SetVisibility(false);
-		Tint(RingMeshA, FLinearColor(0.82f, 1.0f, 0.96f, 0.7f), 4.0f);
-		Tint(RingMeshB, FLinearColor(0.65f, 0.95f, 0.92f, 0.7f), 3.5f);
-		RingMeshA->SetRelativeRotation(FRotator(90.f, 0.f, 0.f));
-		RingMeshB->SetRelativeRotation(FRotator(90.f, 0.f, 0.f));
+		Duration = 0.65f;
+		if (World)
+		{
+			for (int32 i = 0; i < 3; ++i)
+			{
+				const FVector StepLoc = Loc + Dir * (140.f + i * 280.f);
+				if (FrostTrailVfx) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FrostTrailVfx, StepLoc, Rot, FVector(1.5f + i * 0.35f)); }
+			}
+			if (GatherVfx) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, GatherVfx, Loc + Dir * 120.f, Rot, FVector(2.2f)); }
+		}
+		SpawnTranslucentPlumes(SmokeSpriteMat, 4, 90.f, 0.8f, 2.6f, 60.f);
+		for (FPlumeState& P : Plumes)
+		{
+			P.Velocity += Dir * 1400.f;
+		}
 		break;
 
 	case EEdenVfxPreset::FrostBurst:
-		Duration = 0.5f;
-		Tint(CoreMesh,  FLinearColor(0.62f, 0.92f, 1.0f, 0.8f), 5.5f);
-		Tint(RingMeshA, FLinearColor(0.40f, 0.85f, 1.0f, 0.8f), 6.0f);
-		RingMeshB->SetVisibility(false);
+		Duration = 0.85f;
+		if (World)
+		{
+			if (FrostImpactVfx) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FrostImpactVfx, Loc, FRotator::ZeroRotator, FVector(2.8f)); }
+			if (FrostTrailVfx)  { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FrostTrailVfx, Loc, FRotator::ZeroRotator, FVector(2.0f)); }
+			if (CircleVfx)      { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, CircleVfx, Loc + FVector(0, 0, 10.f), FRotator::ZeroRotator, FVector(1.8f)); }
+		}
 		break;
 
 	case EEdenVfxPreset::SingularityRelease:
-		Duration = 0.55f;
-		Tint(CoreMesh,  FLinearColor(0.55f, 0.25f, 1.0f, 0.85f), 7.5f);
-		Tint(RingMeshA, FLinearColor(0.80f, 0.55f, 1.0f, 0.85f), 8.0f);
-		Tint(RingMeshB, FLinearColor(0.25f, 0.10f, 0.65f, 0.85f), 5.0f);
+		Duration = 0.9f;
+		if (World)
+		{
+			if (GravityVfx)   { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, GravityVfx, Loc, FRotator::ZeroRotator, FVector(3.5f)); }
+			if (RuneOrbitVfx) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, RuneOrbitVfx, Loc, FRotator::ZeroRotator, FVector(2.8f)); }
+			if (GatherVfx)    { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, GatherVfx, Loc, FRotator::ZeroRotator, FVector(3.0f)); }
+		}
 		break;
 
 	case EEdenVfxPreset::MeleeSlashArc:
-		Duration = 0.22f;
-		CoreMesh->SetVisibility(false);
-		RingMeshB->SetVisibility(false);
-		Tint(RingMeshA, InColor, 7.0f);
-		RingMeshA->SetRelativeScale3D(FVector(TargetRadiusCm / 50.f, TargetRadiusCm / 50.f, 0.08f));
+		Duration = 0.35f;
+		if (World)
+		{
+			UNiagaraSystem* ArcVfx = (InColor.R > 0.85f && InColor.B < 0.35f) ? FireTrailVfx.Get()
+				: ((InColor.B > 0.85f) ? FrostTrailVfx.Get() : GatherVfx.Get());
+			if (ArcVfx)
+			{
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, ArcVfx, Loc, Rot, FVector(1.5f));
+			}
+		}
 		break;
 	}
 
+	SetActorTickEnabled(Plumes.Num() > 0);
 	SetLifeSpan(Duration + 0.05f);
 }
 
@@ -122,44 +187,30 @@ void AEdenMagicVfxActor::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 	Age += DeltaTime;
 	const float T = FMath::Clamp(Age / FMath::Max(0.05f, Duration), 0.0f, 1.0f);
-	const float Ease = 1.0f - (1.0f - T) * (1.0f - T);
 
-	if (Preset == EEdenVfxPreset::WindGustRings)
+	FVector CamLoc = FVector::ZeroVector;
+	bool bHasCam = false;
+	if (APlayerController* PC = UGameplayStatics::GetPlayerController(GetWorld(), 0))
 	{
-		const float TravelA = Ease * TargetRadiusCm;
-		const float TravelB = FMath::Max(0.f, Ease - 0.18f) * TargetRadiusCm;
-		const float RadA = (0.6f + 2.4f * Ease);
-		const float RadB = (0.4f + 2.0f * Ease);
-		RingMeshA->SetRelativeLocation(FVector(TravelA, 0.f, 0.f));
-		RingMeshA->SetRelativeScale3D(FVector(RadA, RadA, 0.06f));
-		RingMeshB->SetRelativeLocation(FVector(TravelB, 0.f, 0.f));
-		RingMeshB->SetRelativeScale3D(FVector(RadB, RadB, 0.06f));
-		return;
+		FRotator CamRot;
+		PC->GetPlayerViewPoint(CamLoc, CamRot);
+		bHasCam = true;
 	}
 
-	if (Preset == EEdenVfxPreset::MeleeSlashArc)
+	for (FPlumeState& P : Plumes)
 	{
-		RingMeshA->AddLocalRotation(FRotator(0.f, 720.f * DeltaTime, 0.f));
-		const float S = (TargetRadiusCm / 50.f) * (0.85f + 0.35f * Ease);
-		RingMeshA->SetRelativeScale3D(FVector(S, S, 0.07f * (1.f - T * 0.7f)));
-		return;
-	}
+		if (!P.Comp) { continue; }
+		P.Velocity *= FMath::Exp(-2.2f * DeltaTime);
+		P.Comp->AddWorldOffset(P.Velocity * DeltaTime);
 
-	const float CoreScale = (TargetRadiusCm / 50.f) * (0.25f + 0.85f * Ease) * (1.0f - 0.35f * T);
-	if (CoreMesh->IsVisible())
-	{
-		CoreMesh->SetRelativeScale3D(FVector(FMath::Max(0.05f, CoreScale * 0.65f)));
-	}
-	if (RingMeshA->IsVisible())
-	{
-		const float RingScale = (TargetRadiusCm / 50.f) * (0.3f + 1.15f * Ease);
-		RingMeshA->SetRelativeScale3D(FVector(RingScale, RingScale, 0.09f * (1.f - T * 0.6f)));
-		RingMeshA->AddLocalRotation(FRotator(0.f, 220.f * DeltaTime, 0.f));
-	}
-	if (RingMeshB->IsVisible())
-	{
-		const float RingBScale = (TargetRadiusCm / 50.f) * (0.15f + 0.85f * Ease);
-		RingMeshB->SetRelativeScale3D(FVector(RingBScale, RingBScale, 0.14f * (1.f - T * 0.5f)));
-		RingMeshB->AddLocalRotation(FRotator(0.f, -310.f * DeltaTime, 0.f));
+		const float Scale = FMath::Lerp(P.StartScale, P.EndScale, T) * (1.0f - 0.55f * T * T);
+		P.Comp->SetWorldScale3D(FVector(FMath::Max(0.05f, Scale)));
+
+		// Billboard translucent fire/smoke plane toward camera
+		if (bHasCam)
+		{
+			const FVector ToCam = (CamLoc - P.Comp->GetComponentLocation()).GetSafeNormal();
+			P.Comp->SetWorldRotation(FRotationMatrix::MakeFromZ(ToCam).Rotator());
+		}
 	}
 }

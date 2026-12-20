@@ -1,4 +1,6 @@
 #include "Weapons/EdenArrowProjectile.h"
+#include "Weapons/EdenDeerCombatComponent.h"
+#include "Characters/EdenPlayerCharacter.h"
 #include "Bosses/EdenBossCharacter.h"
 #include "Environment/EdenDestructibleComponent.h"
 #include "Magic/EnzzoMagicStatusComponent.h"
@@ -70,6 +72,18 @@ void AEdenArrowProjectile::ConfigureElementalArrow(EEdenWeaponElement InElement)
 void AEdenArrowProjectile::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// If BP_EdenPlayerCharacter spawned an arrow while the Deer is in Sword/Dagger class,
+	// intercept it immediately and execute the melee sword/dagger strike instead!
+	if (AEdenPlayerCharacter* Deer = Cast<AEdenPlayerCharacter>(GetOwner()))
+	{
+		if (!Deer->bCanUseMagic && Deer->DeerCombatComponent && Deer->DeerCombatComponent->GetActiveClass() != EEdenDeerClass::Archer)
+		{
+			Deer->DeerCombatComponent->PerformMeleeStrike();
+			Destroy();
+			return;
+		}
+	}
 
 	if (CollisionComp)
 	{

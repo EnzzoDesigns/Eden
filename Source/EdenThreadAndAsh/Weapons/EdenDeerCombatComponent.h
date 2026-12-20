@@ -10,6 +10,7 @@
 
 class UNiagaraSystem;
 class UStaticMeshComponent;
+class UAnimSequenceBase;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnEdenDeerClassChanged, EEdenDeerClass /*NewClass*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnEdenDeerElementChanged, EEdenWeaponElement /*NewElement*/);
@@ -79,10 +80,18 @@ private:
 	void UpdateWeaponVisibility();
 	void ApplyMeleeElementalEffects(AActor* Target, UPrimitiveComponent* TargetComp, const FVector& HitPos, const FVector& Dir, bool bIsSword);
 
+	void PlayDeerCombatAnim(UAnimSequenceBase* Anim, float PlayRate = 1.0f);
+
 	double LastMeleeTime = -10.0;
 	double ClassSwitchReadyTime = 0.0;
 	double SlashCooldownEnds[4] = { 0.0, 0.0, 0.0, 0.0 };
 	bool bDualWieldOffhandToggle = false;
+
+	UPROPERTY() TObjectPtr<UAnimSequenceBase> MeleeCombo1Anim;
+	UPROPERTY() TObjectPtr<UAnimSequenceBase> MeleeCombo2Anim;
+	UPROPERTY() TObjectPtr<UAnimSequenceBase> Slash1HAnim;
+	UPROPERTY() TObjectPtr<UAnimSequenceBase> Slash2HAnim1;
+	UPROPERTY() TObjectPtr<UAnimSequenceBase> Slash2HAnim2;
 
 	// Visible equipped class weapons (shown in Sword / Dagger classes; BowMesh hidden while active)
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> SwordBladeMesh;

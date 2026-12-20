@@ -92,12 +92,8 @@ void AEnzzoGravityField::BeginPlay()
 	}
 	if (EnergyRingMesh)
 	{
-		if (UMaterialInstanceDynamic* RingMat = EnergyRingMesh->CreateAndSetMaterialInstanceDynamic(0))
-		{
-			RingMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(0.55f, 0.28f, 1.0f, 0.55f));
-			RingMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.55f, 0.28f, 1.0f, 0.55f));
-			RingMat->SetVectorParameterValue(TEXT("EmissiveColor"), FLinearColor(1.4f, 0.65f, 3.0f, 1.0f));
-		}
+		// Use Niagara RuneOrbit + GravityDistortion instead of an opaque blockout cylinder
+		EnergyRingMesh->SetVisibility(false);
 	}
 
 	GetWorldTimerManager().SetTimer(

@@ -277,8 +277,8 @@ void UEnzzoMagicComponent::SetMagicStanceActive(bool bActive)
 	}
 	if (Grimoire)
 	{
-		Grimoire->SetActorHiddenInGame(false);
 		Grimoire->SetOpen(bGrimoireOpen);
+		Grimoire->SetActorHiddenInGame(!bGrimoireOpen);
 	}
 
 	UpdateTickState();
@@ -1440,10 +1440,14 @@ void UEnzzoMagicComponent::BeginExplosionCharge()
 			CircleVfx,
 			ExplosionTargetPoint + FVector(0.f, 0.f, 12.f),
 			FRotator::ZeroRotator,
-			FVector(2.2f),
+			FVector(3.8f),
 			false,
 			true,
 			ENCPoolMethod::None);
+	}
+	if (RuneVfx)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, RuneVfx, ExplosionTargetPoint + FVector(0.f, 0.f, 55.f), FRotator::ZeroRotator, FVector(2.5f));
 	}
 	UpdateTickState();
 }
@@ -1730,18 +1734,10 @@ void UEnzzoMagicComponent::UpdateVisualHelpers(float DeltaTime)
 		}
 	}
 
-	// Ground sigil disc expanding and rotating during Explosion charge
+	// Ground sigil uses Niagara NS_Enzzo_CastingCircle + NS_Enzzo_RuneOrbit (no opaque blockout sphere)
 	if (ExplosionSigilMesh)
 	{
-		ExplosionSigilMesh->SetVisibility(bChargingExplosion);
-		if (bChargingExplosion)
-		{
-			const float Level = FEnzzoMagicRules::ExplosionChargeLevel(ChargeSeconds);
-			const float RadiusCm = FEnzzoMagicLabConfig::ExplosionRadiusM * FEnzzoMagicLabConfig::MetersToCm * (0.25f + 0.75f * Level);
-			ExplosionSigilMesh->SetWorldLocation(ExplosionTargetPoint + FVector(0.0f, 0.0f, 8.0f));
-			ExplosionSigilMesh->SetWorldScale3D(FVector(RadiusCm / 50.0f, RadiusCm / 50.0f, 0.06f));
-			ExplosionSigilMesh->AddLocalRotation(FRotator(0.0f, 120.0f * DeltaTime, 0.0f));
-		}
+		ExplosionSigilMesh->SetVisibility(false);
 	}
 }
 

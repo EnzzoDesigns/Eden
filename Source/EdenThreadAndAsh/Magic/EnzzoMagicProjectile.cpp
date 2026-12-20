@@ -258,19 +258,10 @@ void AEnzzoMagicProjectile::Explode(const FVector& Point, const FVector& Normal,
 			LabParams.RadiusCm());
 	}
 
-	// Shockwave visual
+	// Shockwave handled by AEdenMagicVfxActor (Niagara + translucent fire/smoke plumes; no opaque blockout sphere)
 	if (ShockwaveMesh)
 	{
-		ShockwaveMesh->SetVisibility(true);
-		ShockwaveMesh->SetRelativeScale3D(FVector((LabParams.RadiusCm() * 0.25f) / 50.0f));
-		if (UMaterialInstanceDynamic* WaveMat = ShockwaveMesh->CreateAndSetMaterialInstanceDynamic(0))
-		{
-			const FLinearColor WaveColor = (LabKind == EEnzzoMagicLabSpell::Firebolt)
-				? FLinearColor(1.0f, 0.54f, 0.16f, 0.4f)
-				: FLinearColor(0.71f, 0.55f, 1.0f, 0.4f);
-			WaveMat->SetVectorParameterValue(TEXT("BaseColor"), WaveColor);
-			WaveMat->SetVectorParameterValue(TEXT("Color"), WaveColor);
-		}
+		ShockwaveMesh->SetVisibility(false);
 	}
 
 	// Radial impulse + damage matching spells.ts explode() 1:1

@@ -596,7 +596,7 @@ void AEdenHUD::EdenSwitchHero()
 		SavedOwlMagePawn = CurrentPawn;
 		if (UEnzzoMagicComponent* Magic = CurrentPawn->FindComponentByClass<UEnzzoMagicComponent>())
 		{
-			Magic->CancelActiveCast();
+			Magic->SetMagicStanceActive(false); // Closes and hides Grimoire + cancels active casts
 		}
 		CurrentPawn->SetActorHiddenInGame(true);
 		CurrentPawn->SetActorEnableCollision(false);

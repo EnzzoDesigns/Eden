@@ -5,6 +5,8 @@
 #include "Environment/EdenDestructibleComponent.h"
 #include "Magic/EnzzoMagicStatusComponent.h"
 #include "Magic/EdenMagicVfxActor.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimSequenceBase.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/OverlapResult.h"
@@ -31,6 +33,17 @@ UEdenDeerCombatComponent::UEdenDeerCombatComponent()
 	if (CI.Succeeded()) { FrostVfx = CI.Object; }
 	if (GA.Succeeded()) { GatherVfx = GA.Object; }
 	if (GV.Succeeded()) { GravityVfx = GV.Object; }
+
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> MC1(TEXT("/Game/Characters/DeerArcher/Animations/Combat/Anim_DeerArcher_Melee_Combo1.Anim_DeerArcher_Melee_Combo1"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> MC2(TEXT("/Game/Characters/DeerArcher/Animations/Combat/Anim_DeerArcher_Melee_Combo2.Anim_DeerArcher_Melee_Combo2"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> S1H(TEXT("/Game/Characters/DeerArcher/Animations/Combat/Anim_DeerArcher_Magic_1HAttack.Anim_DeerArcher_Magic_1HAttack"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> S2H1(TEXT("/Game/Characters/DeerArcher/Animations/Combat/Anim_DeerArcher_Magic_2HAttack1.Anim_DeerArcher_Magic_2HAttack1"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> S2H2(TEXT("/Game/Characters/DeerArcher/Animations/Combat/Anim_DeerArcher_Magic_2HAttack2.Anim_DeerArcher_Magic_2HAttack2"));
+	if (MC1.Succeeded())  { MeleeCombo1Anim = MC1.Object; }
+	if (MC2.Succeeded())  { MeleeCombo2Anim = MC2.Object; }
+	if (S1H.Succeeded())  { Slash1HAnim = S1H.Object; }
+	if (S2H1.Succeeded()) { Slash2HAnim1 = S2H1.Object; }
+	if (S2H2.Succeeded()) { Slash2HAnim2 = S2H2.Object; }
 }
 
 void UEdenDeerCombatComponent::BeginPlay()
@@ -48,8 +61,12 @@ void UEdenDeerCombatComponent::EnsureWeaponVisuals()
 	{
 		return;
 	}
-	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-	if (!Cube)
+	UStaticMesh* SwordMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/LowPolyMarket/Meshes/SM_Sword_01.SM_Sword_01"));
+	if (!SwordMesh)
+	{
+		SwordMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	}
+	if (!SwordMesh)
 	{
 		return;
 	}
@@ -58,10 +75,10 @@ void UEdenDeerCombatComponent::EnsureWeaponVisuals()
 	const FName RightSocket = (Deer->GetMesh() && Deer->GetMesh()->DoesSocketExist(TEXT("hand_r"))) ? FName(TEXT("hand_r")) : FName(NAME_None);
 	const FName LeftSocket  = (Deer->GetMesh() && Deer->GetMesh()->DoesSocketExist(TEXT("hand_l"))) ? FName(TEXT("hand_l")) : FName(NAME_None);
 
-	auto MakeBlade = [&](const TCHAR* Name, FName Socket, FVector RelLoc, FRotator RelRot, FVector Scale) -> UStaticMeshComponent*
+	auto MakeWeapon = [&](const TCHAR* Name, FName Socket, FVector RelLoc, FRotator RelRot, FVector Scale) -> UStaticMeshComponent*
 	{
 		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(Deer, Name);
-		C->SetStaticMesh(Cube);
+		C->SetStaticMesh(SwordMesh);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		C->SetCastShadow(false);
 		C->SetReceivesDecals(false);
@@ -74,10 +91,24 @@ void UEdenDeerCombatComponent::EnsureWeaponVisuals()
 	};
 
 	const bool bHasSockets = (RightSocket != NAME_None);
-	SwordBladeMesh  = MakeBlade(TEXT("DeerSwordBlade"),  RightSocket, bHasSockets ? FVector(0.f, 45.f, 0.f) : FVector(38.f, 34.f, 20.f), bHasSockets ? FRotator(0.f, 0.f, 0.f) : FRotator(15.f, 0.f, 0.f), FVector(0.06f, 0.14f, 1.25f));
-	SwordGuardMesh  = MakeBlade(TEXT("DeerSwordGuard"),  RightSocket, bHasSockets ? FVector(0.f, 10.f, 0.f) : FVector(38.f, 34.f, -26.f), FRotator::ZeroRotator, FVector(0.08f, 0.36f, 0.08f));
-	DaggerRightMesh = MakeBlade(TEXT("DeerDaggerRight"), RightSocket, bHasSockets ? FVector(0.f, 22.f, 0.f) : FVector(34.f, 30.f, 8.f),  FRotator(25.f, 0.f, 0.f), FVector(0.04f, 0.09f, 0.52f));
-	DaggerLeftMesh  = MakeBlade(TEXT("DeerDaggerLeft"),  LeftSocket,  bHasSockets ? FVector(0.f, 22.f, 0.f) : FVector(34.f, -30.f, 8.f), FRotator(25.f, 0.f, 0.f), FVector(0.04f, 0.09f, 0.52f));
+	SwordBladeMesh  = MakeWeapon(TEXT("DeerSwordBlade"),  RightSocket, bHasSockets ? FVector(0.f, 8.f, 0.f) : FVector(38.f, 34.f, 10.f), FRotator(15.f, 0.f, 0.f), FVector(1.05f));
+	DaggerRightMesh = MakeWeapon(TEXT("DeerDaggerRight"), RightSocket, bHasSockets ? FVector(0.f, 6.f, 0.f) : FVector(34.f, 30.f, 8.f),  FRotator(25.f, 0.f, 0.f), FVector(0.55f));
+	DaggerLeftMesh  = MakeWeapon(TEXT("DeerDaggerLeft"),  LeftSocket,  bHasSockets ? FVector(0.f, 6.f, 0.f) : FVector(34.f, -30.f, 8.f), FRotator(25.f, 0.f, 0.f), FVector(0.55f));
+}
+
+void UEdenDeerCombatComponent::PlayDeerCombatAnim(UAnimSequenceBase* Anim, float PlayRate)
+{
+	if (!Anim) { return; }
+	if (ACharacter* Char = Cast<ACharacter>(GetOwner()))
+	{
+		if (USkeletalMeshComponent* Mesh = Char->GetMesh())
+		{
+			if (UAnimInstance* AnimInst = Mesh->GetAnimInstance())
+			{
+				AnimInst->PlaySlotAnimationAsDynamicMontage(Anim, TEXT("DefaultSlot"), 0.08f, 0.15f, PlayRate);
+			}
+		}
+	}
 }
 
 void UEdenDeerCombatComponent::UpdateWeaponVisibility()
@@ -218,6 +249,9 @@ bool UEdenDeerCombatComponent::PerformMeleeStrike()
 	Deer->CurrentStamina -= StaminaCost;
 	LastMeleeTime = Now;
 	bDualWieldOffhandToggle = !bDualWieldOffhandToggle;
+
+	// Play real DeerArcher melee combo animation (faster for Dual Daggers, deliberate for Sword)
+	PlayDeerCombatAnim(bDualWieldOffhandToggle ? MeleeCombo1Anim.Get() : MeleeCombo2Anim.Get(), bIsSword ? 1.0f : 1.45f);
 
 	const FVector Dir = GetAimDirection();
 	const float RangeCm = bIsSword ? 270.0f : 200.0f;
@@ -417,6 +451,9 @@ bool UEdenDeerCombatComponent::CastSlashAbility(EEdenSlashAbility Ability)
 	if (AEdenSlashActor* Slash = World->SpawnActor<AEdenSlashActor>(AEdenSlashActor::StaticClass(), SpawnLoc, Dir.Rotation(), SpawnParams))
 	{
 		Slash->ConfigureSlash(Ability, Dir, Deer->GetController());
+		UAnimSequenceBase* SlashAnim = (Ability == EEdenSlashAbility::ArcSlash) ? Slash1HAnim.Get()
+			: (Ability == EEdenSlashAbility::SpatialCleave ? Slash2HAnim1.Get() : Slash2HAnim2.Get());
+		PlayDeerCombatAnim(SlashAnim, 1.15f);
 		AddSlashXP(15);
 		return true;
 	}
