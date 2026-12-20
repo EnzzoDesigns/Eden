@@ -1,5 +1,6 @@
 #include "Characters/EdenPlayerCharacter.h"
 #include "Magic/EnzzoMagicComponent.h"
+#include "Magic/EdenMagicVfxActor.h"
 #include "Weapons/EdenDeerCombatComponent.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -157,6 +158,25 @@ void AEdenPlayerCharacter::ApplyMannequinPlaceholderMesh(bool bOwlStyle)
 	}
 }
 
+float AEdenPlayerCharacter::PlayAnimMontage(UAnimMontage* AnimMontage, float InPlayRate, FName StartSectionName)
+{
+	// Block incompatible DeerArcher/Blueprint montages from ever playing on the UE5 Mannequin (prevents limb distortion!)
+	if (bUseMannequinPlaceholder && AnimMontage)
+	{
+		if (USkeletalMeshComponent* CharMesh = GetMesh())
+		{
+			if (USkeletalMesh* SkelMesh = CharMesh->GetSkeletalMeshAsset())
+			{
+				if (AnimMontage->GetSkeleton() != SkelMesh->GetSkeleton())
+				{
+					return 0.0f;
+				}
+			}
+		}
+	}
+	return Super::PlayAnimMontage(AnimMontage, InPlayRate, StartSectionName);
+}
+
 void AEdenPlayerCharacter::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -234,6 +254,37 @@ void AEdenPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 			MagicComponent->BindMagicInput(EnhancedInputComponent);
 		}
 	}
+
+	// Direct gamepad & keyboard bindings for Jump (A / Space) and Blitz Dash (B / C)
+	if (PlayerInputComponent)
+	{
+		PlayerInputComponent->BindKey(EKeys::Gamepad_FaceButton_Bottom, IE_Pressed, this, &AEdenPlayerCharacter::HandleJumpPressed);
+		PlayerInputComponent->BindKey(EKeys::Gamepad_FaceButton_Bottom, IE_Released, this, &AEdenPlayerCharacter::HandleJumpReleased);
+		PlayerInputComponent->BindKey(EKeys::SpaceBar, IE_Pressed, this, &AEdenPlayerCharacter::HandleJumpPressed);
+		PlayerInputComponent->BindKey(EKeys::SpaceBar, IE_Released, this, &AEdenPlayerCharacter::HandleJumpReleased);
+		PlayerInputComponent->BindKey(EKeys::Gamepad_FaceButton_Right, IE_Pressed, this, &AEdenPlayerCharacter::HandleBlitzDashPressed);
+	}
+}
+
+void AEdenPlayerCharacter::HandleJumpPressed()
+{
+	if (bIsDodging) { return; }
+	Jump();
+}
+
+void AEdenPlayerCharacter::HandleJumpReleased()
+{
+	StopJumping();
+}
+
+void AEdenPlayerCharacter::HandleBlitzDashPressed()
+{
+	// Ignore B button while game is paused in the Warden Menu (B closes the menu)
+	if (const APlayerController* PC = Cast<APlayerController>(Controller))
+	{
+		if (PC->IsPaused()) { return; }
+	}
+	PerformDodge();
 }
 
 void AEdenPlayerCharacter::Move(const FInputActionValue& Value)
@@ -249,6 +300,9 @@ void AEdenPlayerCharacter::Move(const FInputActionValue& Value)
 
 		const FVector ForwardDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::X);
 		const FVector RightDirection = FRotationMatrix(YawRotation).GetUnitAxis(EAxis::Y);
+
+		const FVector Combined = (ForwardDirection * MovementVector.Y + RightDirection * MovementVector.X);
+		LastMoveInputDir = Combined.IsNearlyZero() ? FVector::ZeroVector : Combined.GetSafeNormal();
 
 		AddMovementInput(ForwardDirection, MovementVector.Y);
 		AddMovementInput(RightDirection, MovementVector.X);
@@ -302,17 +356,62 @@ void AEdenPlayerCharacter::ReleaseFireBow()
 
 void AEdenPlayerCharacter::PerformDodge()
 {
-	if (bIsDodging || CurrentStamina < 25.0f) return;
+	if (bIsDodging || CurrentStamina < 15.0f) return;
 	if (MagicComponent) MagicComponent->InterruptCast();
 
-	CurrentStamina -= 25.0f;
+	CurrentStamina = FMath::Max(0.0f, CurrentStamina - 15.0f);
 	bIsDodging = true;
 	bIsAiming = false;
 
-	const FVector LaunchVelocity = GetActorForwardVector() * 1200.0f + FVector(0.f, 0.f, 150.f);
+	// Blitz Dash direction: follow left-stick / WASD input if held, otherwise dash straight forward
+	FVector BlitzDir = LastMoveInputDir;
+	if (BlitzDir.IsNearlyZero())
+	{
+		if (Controller)
+		{
+			const FRotator YawRot(0.f, Controller->GetControlRotation().Yaw, 0.f);
+			BlitzDir = FRotationMatrix(YawRot).GetUnitAxis(EAxis::X);
+		}
+		else
+		{
+			BlitzDir = GetActorForwardVector();
+		}
+	}
+	BlitzDir.Z = 0.0f;
+	BlitzDir.Normalize();
+	SetActorRotation(BlitzDir.Rotation());
+
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		SavedGravityScale = Move->GravityScale;
+		SavedGroundFriction = Move->GroundFriction;
+		Move->GravityScale = 0.15f;
+		Move->GroundFriction = 0.5f;
+	}
+
+	// Blazing Blitz burst (1850 cm/s) + crisp wind shockwave ring behind character
+	const FVector LaunchVelocity = BlitzDir * 1850.0f + FVector(0.f, 0.f, 110.f);
 	LaunchCharacter(LaunchVelocity, true, true);
 
-	GetWorldTimerManager().SetTimer(DodgeTimerHandle, this, &AEdenPlayerCharacter::ResetDodge, 0.6f, false);
+	if (UWorld* W = GetWorld())
+	{
+		AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::WindGustRings, GetActorLocation() - BlitzDir * 40.0f, -BlitzDir, 220.0f);
+	}
+
+	GetWorldTimerManager().SetTimer(BlitzGravityTimerHandle, this, &AEdenPlayerCharacter::EndBlitzGravityDip, 0.22f, false);
+	GetWorldTimerManager().SetTimer(DodgeTimerHandle, this, &AEdenPlayerCharacter::ResetDodge, 0.42f, false);
+}
+
+void AEdenPlayerCharacter::EndBlitzGravityDip()
+{
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->GravityScale = SavedGravityScale > 0.05f ? SavedGravityScale : 1.0f;
+		Move->GroundFriction = SavedGroundFriction > 0.5f ? SavedGroundFriction : 8.0f;
+		// Dampen excess horizontal burst smoothly so the Blitz stops on a dime!
+		Move->Velocity.X *= 0.42f;
+		Move->Velocity.Y *= 0.42f;
+	}
 }
 
 void AEdenPlayerCharacter::ResetDodge()

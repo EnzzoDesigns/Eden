@@ -125,6 +125,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Character|Placeholder")
 	void ApplyMannequinPlaceholderMesh(bool bOwlStyle);
 
+	virtual float PlayAnimMontage(class UAnimMontage* AnimMontage, float InPlayRate = 1.f, FName StartSectionName = NAME_None) override;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Snow")
 	float CurrentSnowSinkCm = 0.0f;
 
@@ -171,6 +173,9 @@ public:
 	void StartFireBow();
 	void ReleaseFireBow();
 	void PerformDodge();
+	void HandleJumpPressed();
+	void HandleJumpReleased();
+	void HandleBlitzDashPressed();
 	void CastAbilityX();
 	void ReleaseAbilityX();
 	void CastAbilityY();
@@ -181,6 +186,11 @@ protected:
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
 	void ResetDodge();
+	void EndBlitzGravityDip();
+	FTimerHandle BlitzGravityTimerHandle;
+	float SavedGravityScale = 1.0f;
+	float SavedGroundFriction = 8.0f;
+	FVector LastMoveInputDir = FVector::ZeroVector;
 
 	void SpawnArrow(float DamageMultiplier, float SpeedMultiplier, float SpreadAngleDeg = 0.0f);
 	void UpdateSnowAndTrail(float DeltaTime);
