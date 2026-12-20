@@ -79,13 +79,18 @@ UEnzzoMagicComponent::UEnzzoMagicComponent()
 	RuneVfx = R.Object;
 	GravityVfx = G.Object;
 
-	// Default authored magic montages (fully editable in Details -> Magic|Animations so you can swap in your own!)
-	static ConstructorHelpers::FObjectFinder<UAnimMontage> MFire(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Magic_1HAttack.AM_DeerArcher_Magic_1HAttack"));
-	static ConstructorHelpers::FObjectFinder<UAnimMontage> MChan(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Magic_2HCast.AM_DeerArcher_Magic_2HCast"));
+	// Default authored magic montages (IMG_0457 open-palm cast defaults; fully editable in Details -> Magic|Animations!)
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MPalmFire(TEXT("/Game/Characters/DeerArcher/Animations/Custom/AM_Eden_PalmCast_Fire.AM_Eden_PalmCast_Fire"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MPalmHold(TEXT("/Game/Characters/DeerArcher/Animations/Custom/AM_Eden_PalmCast_Hold.AM_Eden_PalmCast_Hold"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MFireFallback(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Magic_1HAttack.AM_DeerArcher_Magic_1HAttack"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MChanFallback(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Magic_2HCast.AM_DeerArcher_Magic_2HCast"));
 	static ConstructorHelpers::FObjectFinder<UAnimMontage> MExp(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Magic_AreaAttack.AM_DeerArcher_Magic_AreaAttack"));
-	if (MFire.Succeeded()) { FireboltMontage = MFire.Object; }
-	if (MChan.Succeeded()) { ChannelLoopMontage = MChan.Object; ExplosionChargeMontage = MChan.Object; }
-	if (MExp.Succeeded())  { ExplosionDetonateMontage = MExp.Object; }
+	if (MPalmFire.Succeeded())          { FireboltMontage = MPalmFire.Object; }
+	else if (MFireFallback.Succeeded()) { FireboltMontage = MFireFallback.Object; }
+	if (MPalmHold.Succeeded())          { ChannelLoopMontage = MPalmHold.Object; }
+	else if (MChanFallback.Succeeded()) { ChannelLoopMontage = MChanFallback.Object; }
+	if (MChanFallback.Succeeded())      { ExplosionChargeMontage = MChanFallback.Object; }
+	if (MExp.Succeeded())               { ExplosionDetonateMontage = MExp.Object; }
 }
 
 void UEnzzoMagicComponent::RegisterDefaults()
