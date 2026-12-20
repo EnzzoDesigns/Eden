@@ -38,6 +38,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UBorder> CrosshairLeft;
 	UPROPERTY(Transient) TObjectPtr<UBorder> CrosshairRight;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> HeaderText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> MPText;
+	UPROPERTY(Transient) TObjectPtr<UProgressBar> MPBar;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> SpellSlotsText;
 	UPROPERTY(Transient) TObjectPtr<UProgressBar> ChargeBar;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> TargetStatusText;

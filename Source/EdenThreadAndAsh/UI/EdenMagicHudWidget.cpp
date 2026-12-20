@@ -101,7 +101,20 @@ void UEdenMagicHudWidget::BuildTree()
 	};
 
 	HeaderText = MakeText(TEXT("MagicHeader"), "Bold", 11, Gold, FMargin(0.f, 0.f, 0.f, 4.f));
-	HeaderText->SetText(FText::FromString(TEXT("GRIMOIRE STANCE  •  LMB Firebolt  |  Hold E Gravity  |  Hold Q Blast")));
+	HeaderText->SetText(FText::FromString(TEXT("GRIMOIRE STANCE  •  LMB Firebolt  |  Hold to Channel Magic Circles")));
+
+	// Owl Mage Arcane MP Bar (drains on cast / hold, replenishes over time)
+	MPText = MakeText(TEXT("OwlMPText"), "Bold", 10, Cyan, FMargin(0.f, 0.f, 0.f, 2.f));
+	MPText->SetText(FText::FromString(TEXT("MP 100 / 100")));
+
+	MPBar = WidgetTree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("OwlMPBar"));
+	MPBar->SetPercent(1.0f);
+	MPBar->SetFillColorAndOpacity(FLinearColor(0.22f, 0.52f, 1.00f, 1.0f));
+	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(MPBar))
+	{
+		VS->SetPadding(FMargin(8.f, 0.f, 8.f, 6.f));
+		VS->SetHorizontalAlignment(HAlign_Fill);
+	}
 
 	SpellSlotsText = MakeText(TEXT("SpellSlots"), "Bold", 12, Cream, FMargin(0.f, 0.f, 0.f, 6.f));
 
@@ -181,6 +194,22 @@ void UEdenMagicHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 		? FLinearColor::White
 		: (State.bCharging ? EdenMagicHudStyle::Violet : (!State.TargetLabel.IsEmpty() ? EdenMagicHudStyle::Cyan : EdenMagicHudStyle::Cream));
 	SetCrosshairVis(ESlateVisibility::Visible, ReticleColor);
+
+	// Update Owl MP Bar & Status
+	const float MpRatio = State.MaxMP > 0.0f ? FMath::Clamp(State.CurrentMP / State.MaxMP, 0.0f, 1.0f) : 0.0f;
+	if (MPBar)
+	{
+		MPBar->SetPercent(MpRatio);
+		const FLinearColor MpCol = (MpRatio < 0.22f)
+			? FLinearColor(0.95f, 0.28f, 0.22f, 1.0f)
+			: (State.bIsChanneling ? FLinearColor(0.55f, 0.35f, 1.00f, 1.0f) : FLinearColor(0.20f, 0.56f, 1.00f, 1.0f));
+		MPBar->SetFillColorAndOpacity(MpCol);
+	}
+	if (MPText)
+	{
+		const TCHAR* Suffix = State.bIsChanneling ? TEXT("  •  CHANNELING") : (MpRatio < 0.99f ? TEXT("  •  REGEN") : TEXT(""));
+		MPText->SetText(FText::FromString(FString::Printf(TEXT("ARCANE MP  %d / %d%s"), FMath::RoundToInt(State.CurrentMP), FMath::RoundToInt(State.MaxMP), Suffix)));
+	}
 
 	if (SpellSlotsText && State.CooldownFractions.Num() >= FEnzzoMagicLabConfig::NumSpells)
 	{

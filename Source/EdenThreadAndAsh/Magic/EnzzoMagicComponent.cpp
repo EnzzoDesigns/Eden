@@ -357,7 +357,7 @@ void UEnzzoMagicComponent::BeginCast()
 	case EEnzzoMagicLabSpell::Gravity:      BeginGravity(); break;
 	case EEnzzoMagicLabSpell::ChargedBlast: BeginCharge(); break;
 	case EEnzzoMagicLabSpell::Singularity:  BeginSingularity(); break;
-	case EEnzzoMagicLabSpell::Wind:         CastWind(); break;
+	case EEnzzoMagicLabSpell::Wind:         BeginWind(); break;
 	case EEnzzoMagicLabSpell::Frost:        BeginFrost(); break;
 	case EEnzzoMagicLabSpell::Explosion:    BeginExplosionCharge(); break;
 	default: break;
@@ -378,6 +378,10 @@ void UEnzzoMagicComponent::ReleaseCast()
 	{
 		EndSingularity();
 	}
+	if (bChannelingWind)
+	{
+		EndWind();
+	}
 	if (bPouringFrost)
 	{
 		EndFrost();
@@ -390,7 +394,7 @@ void UEnzzoMagicComponent::ReleaseCast()
 
 void UEnzzoMagicComponent::InterruptCast()
 {
-	if (bCharging || bChargingExplosion || bPouringFrost || bSeeking || HeldPrimitive.IsValid() || ActiveSingularity.IsValid())
+	if (IsChannelingSpell())
 	{
 		CancelActiveCast();
 		SetState(EEnzzoCastState::Interrupted);
@@ -402,6 +406,8 @@ void UEnzzoMagicComponent::CancelActiveCast()
 	bSeeking = false;
 	bCharging = false;
 	bChargingExplosion = false;
+	bChannelingWind = false;
+	WindPulseTimer = 0.0f;
 	ChargeSeconds = 0.0f;
 	ReleaseHeldPrimitive(false);
 	if (ActiveSingularity.IsValid())
@@ -425,6 +431,93 @@ void UEnzzoMagicComponent::CancelActiveCast()
 	{
 		ExplosionSigilMesh->SetVisibility(false);
 	}
+	if (ActiveChannelCircleFront) { ActiveChannelCircleFront->SetVisibility(false); }
+	if (ActiveChannelCircleBack)  { ActiveChannelCircleBack->SetVisibility(false); }
+	SetState(EEnzzoCastState::Idle);
+	UpdateTickState();
+}
+
+// ---- Owl Mage MP Pool & Continuous Channeling ----
+
+bool UEnzzoMagicComponent::IsChannelingSpell() const
+{
+	return bCharging || bChargingExplosion || bPouringFrost || bChannelingWind || bSeeking || HeldPrimitive.IsValid() || ActiveSingularity.IsValid();
+}
+
+bool UEnzzoMagicComponent::ConsumeMP(float Amount)
+{
+	if (Amount <= 0.0f) { return true; }
+	if (CurrentMP < Amount) { return false; }
+	CurrentMP = FMath::Max(0.0f, CurrentMP - Amount);
+	MPRegenCooldown = MPRegenDelaySec;
+	return true;
+}
+
+float UEnzzoMagicComponent::GetActiveChannelMPDrainPerSec() const
+{
+	if (bChargingExplosion)      { return 18.0f; }
+	if (ActiveSingularity.IsValid()) { return 16.0f; }
+	if (bPouringFrost)           { return 14.0f; }
+	if (bChannelingWind)         { return 14.0f; }
+	if (bCharging)               { return 12.0f; }
+	if (bSeeking || HeldPrimitive.IsValid()) { return 8.0f; }
+	return 0.0f;
+}
+
+FLinearColor UEnzzoMagicComponent::GetChannelCircleColor() const
+{
+	if (bChargingExplosion)          { return FLinearColor(8.5f, 2.5f, 1.2f, 1.0f); } // Crimson-gold
+	if (ActiveSingularity.IsValid()) { return FLinearColor(5.5f, 1.5f, 9.5f, 1.0f); } // Deep violet
+	if (bPouringFrost)               { return FLinearColor(1.4f, 5.5f, 9.0f, 1.0f); } // Icy cyan
+	if (bChannelingWind)             { return FLinearColor(2.2f, 7.2f, 4.8f, 1.0f); } // Emerald-white
+	if (bCharging)                   { return FLinearColor(7.5f, 4.5f, 9.5f, 1.0f); } // Arcane violet-gold
+	return FLinearColor(2.0f, 6.2f, 8.8f, 1.0f); // Telekinesis cyan
+}
+
+void UEnzzoMagicComponent::UpdateMP(float DeltaTime)
+{
+	if (IsChannelingSpell())
+	{
+		const float Drain = GetActiveChannelMPDrainPerSec() * DeltaTime;
+		CurrentMP = FMath::Max(0.0f, CurrentMP - Drain);
+		MPRegenCooldown = MPRegenDelaySec;
+		if (CurrentMP <= 0.0f)
+		{
+			// Out of MP: automatically end channeling and extinguish active magic circles
+			ReleaseCast();
+		}
+		return;
+	}
+
+	if (CurrentMP < MaxMP)
+	{
+		if (MPRegenCooldown > 0.0f)
+		{
+			MPRegenCooldown = FMath::Max(0.0f, MPRegenCooldown - DeltaTime);
+		}
+		else
+		{
+			CurrentMP = FMath::Min(MaxMP, CurrentMP + MPRegenPerSec * DeltaTime);
+		}
+	}
+}
+
+void UEnzzoMagicComponent::BeginWind()
+{
+	if (bChannelingWind || CurrentMP < 2.0f) { return; }
+	bChannelingWind = true;
+	WindPulseTimer = 0.0f;
+	SetState(EEnzzoCastState::Casting);
+	EnsureVisualHelpers();
+	CastWind();
+	UpdateTickState();
+}
+
+void UEnzzoMagicComponent::EndWind()
+{
+	if (!bChannelingWind) { return; }
+	bChannelingWind = false;
+	WindPulseTimer = 0.0f;
 	SetState(EEnzzoCastState::Idle);
 	UpdateTickState();
 }
@@ -433,12 +526,7 @@ void UEnzzoMagicComponent::CancelActiveCast()
 
 bool UEnzzoMagicComponent::FireFirebolt()
 {
-	if (Cooldowns[0] > 0.0f || bCharging)
-	{
-		return false;
-	}
-	AEdenPlayerCharacter* Player = Cast<AEdenPlayerCharacter>(GetOwner());
-	if (Player && FireboltStaminaCost > 0.0f && Player->CurrentStamina < FireboltStaminaCost)
+	if (Cooldowns[0] > 0.0f || bCharging || CurrentMP < FireboltMPCost)
 	{
 		return false;
 	}
@@ -450,10 +538,7 @@ bool UEnzzoMagicComponent::FireFirebolt()
 		return false;
 	}
 
-	if (Player && FireboltStaminaCost > 0.0f)
-	{
-		Player->CurrentStamina = FMath::Max(0.0f, Player->CurrentStamina - FireboltStaminaCost);
-	}
+	ConsumeMP(FireboltMPCost);
 
 	Cooldowns[0] = FEnzzoMagicLabConfig::FireboltCooldown;
 	KickTimer = 0.25f;
@@ -464,7 +549,7 @@ bool UEnzzoMagicComponent::FireFirebolt()
 
 void UEnzzoMagicComponent::BeginGravity()
 {
-	if (Cooldowns[1] > 0.0f || bCharging)
+	if (Cooldowns[1] > 0.0f || bCharging || CurrentMP < 2.0f)
 	{
 		return;
 	}
@@ -508,7 +593,7 @@ void UEnzzoMagicComponent::EndGravity()
 
 void UEnzzoMagicComponent::BeginCharge()
 {
-	if (Cooldowns[2] > 0.0f || bCharging || HeldPrimitive.IsValid())
+	if (Cooldowns[2] > 0.0f || bCharging || HeldPrimitive.IsValid() || CurrentMP < 2.0f)
 	{
 		return;
 	}
@@ -642,7 +727,7 @@ void UEnzzoMagicComponent::UpdateTickState()
 	{
 		if (Cooldowns[i] > 0.0f) { bHasCooldown = true; break; }
 	}
-	const bool bActive = bMagicStanceActive || bCharging || bChargingExplosion || bPouringFrost || bSeeking || HeldPrimitive.IsValid() || ActiveSingularity.IsValid() || bHasCooldown || KickTimer > 0.0f;
+	const bool bActive = bMagicStanceActive || IsChannelingSpell() || bHasCooldown || KickTimer > 0.0f || CurrentMP < MaxMP;
 	SetComponentTickEnabled(bActive);
 }
 
@@ -651,9 +736,20 @@ void UEnzzoMagicComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	VisualTime += DeltaTime;
+	UpdateMP(DeltaTime);
 	for (int32 i = 0; i < FEnzzoMagicLabConfig::NumSpells; ++i)
 	{
 		Cooldowns[i] = FMath::Max(0.0f, Cooldowns[i] - DeltaTime);
+	}
+	if (bChannelingWind)
+	{
+		WindPulseTimer += DeltaTime;
+		if (WindPulseTimer >= 0.24f)
+		{
+			WindPulseTimer = 0.0f;
+			Cooldowns[static_cast<int32>(EEnzzoMagicLabSpell::Wind)] = 0.0f;
+			CastWind();
+		}
 	}
 	if (bCharging || bChargingExplosion)
 	{
@@ -693,11 +789,11 @@ void UEnzzoMagicComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	FrameInput.Gather = bCharging
 		? FEnzzoMagicRules::ChargeLevel(ChargeSeconds)
 		: (bChargingExplosion ? FEnzzoMagicRules::ExplosionChargeLevel(ChargeSeconds) : 0.0f);
-	FrameInput.bFlow = HeldPrimitive.IsValid() || bSeeking || ActiveSingularity.IsValid() || bPouringFrost;
+	FrameInput.bFlow = HeldPrimitive.IsValid() || bSeeking || ActiveSingularity.IsValid() || bPouringFrost || bChannelingWind;
 	FrameInput.Kick = KickTimer;
 	LabCastSnapshot = FEnzzoRuneRecognizer::NextCastState(LabCastSnapshot, FrameInput, DeltaTime);
 
-	if (bMagicStanceActive || bCharging || bChargingExplosion || HeldPrimitive.IsValid())
+	if (bMagicStanceActive || IsChannelingSpell())
 	{
 		UpdateVisualHelpers(DeltaTime);
 	}
@@ -1083,7 +1179,7 @@ bool UEnzzoMagicComponent::LaunchLabProjectile(EEnzzoMagicLabSpell Kind, const F
 void UEnzzoMagicComponent::BeginSingularity()
 {
 	const int32 Idx = static_cast<int32>(EEnzzoMagicLabSpell::Singularity);
-	if (Cooldowns[Idx] > 0.0f || ActiveSingularity.IsValid() || bCharging || bChargingExplosion)
+	if (Cooldowns[Idx] > 0.0f || ActiveSingularity.IsValid() || bCharging || bChargingExplosion || CurrentMP < 2.0f)
 	{
 		return;
 	}
@@ -1257,7 +1353,7 @@ bool UEnzzoMagicComponent::CastWind()
 void UEnzzoMagicComponent::BeginFrost()
 {
 	const int32 Idx = static_cast<int32>(EEnzzoMagicLabSpell::Frost);
-	if (Cooldowns[Idx] > 0.0f || bPouringFrost || bCharging || bChargingExplosion)
+	if (Cooldowns[Idx] > 0.0f || bPouringFrost || bCharging || bChargingExplosion || CurrentMP < 2.0f)
 	{
 		return;
 	}
@@ -1411,7 +1507,7 @@ void UEnzzoMagicComponent::FrostStreamTick()
 void UEnzzoMagicComponent::BeginExplosionCharge()
 {
 	const int32 Idx = static_cast<int32>(EEnzzoMagicLabSpell::Explosion);
-	if (Cooldowns[Idx] > 0.0f || bChargingExplosion || bCharging || HeldPrimitive.IsValid())
+	if (Cooldowns[Idx] > 0.0f || bChargingExplosion || bCharging || HeldPrimitive.IsValid() || CurrentMP < 2.0f)
 	{
 		return;
 	}
@@ -1720,6 +1816,27 @@ void UEnzzoMagicComponent::EnsureVisualHelpers()
 			TetherNodes.Add(Node);
 		}
 	}
+	if (!ActiveChannelCircleFront)
+	{
+		if (UStaticMesh* PlaneMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane")))
+		{
+			ActiveChannelCircleMid = AEdenMagicVfxActor::CreateRunicCircleMaterial(OwnerActor, TEXT("T_SmallMagic_RunicCircle.png"), FLinearColor(6.0f, 3.0f, 9.0f, 1.0f));
+			auto MakeChannelPlane = [&](const TCHAR* Name) -> UStaticMeshComponent*
+			{
+				UStaticMeshComponent* P = NewObject<UStaticMeshComponent>(OwnerActor, Name);
+				P->SetStaticMesh(PlaneMesh);
+				if (ActiveChannelCircleMid) { P->SetMaterial(0, ActiveChannelCircleMid); }
+				P->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				P->SetCastShadow(false);
+				P->SetReceivesDecals(false);
+				P->SetVisibility(false);
+				P->RegisterComponent();
+				return P;
+			};
+			ActiveChannelCircleFront = MakeChannelPlane(TEXT("EnzzoActiveChannelCircleFront"));
+			ActiveChannelCircleBack  = MakeChannelPlane(TEXT("EnzzoActiveChannelCircleBack"));
+		}
+	}
 }
 
 void UEnzzoMagicComponent::HideVisualHelpers()
@@ -1727,6 +1844,8 @@ void UEnzzoMagicComponent::HideVisualHelpers()
 	if (ChargeOrbMesh) { ChargeOrbMesh->SetVisibility(false); }
 	if (HighlightBoxMesh) { HighlightBoxMesh->SetVisibility(false); }
 	if (ExplosionSigilMesh) { ExplosionSigilMesh->SetVisibility(false); }
+	if (ActiveChannelCircleFront) { ActiveChannelCircleFront->SetVisibility(false); }
+	if (ActiveChannelCircleBack)  { ActiveChannelCircleBack->SetVisibility(false); }
 	for (UStaticMeshComponent* Node : TetherNodes)
 	{
 		if (Node) { Node->SetVisibility(false); }
@@ -1783,6 +1902,33 @@ void UEnzzoMagicComponent::UpdateVisualHelpers(float DeltaTime)
 			ChargeOrbMesh->SetWorldLocation(Tip);
 			ChargeOrbMesh->SetWorldScale3D(FVector(RadiusCm / 50.0f));
 			ChargeOrbMesh->AddLocalRotation(FRotator(0.0f, 180.0f * DeltaTime, 0.0f));
+		}
+	}
+
+	// Persistent glowing runic circle while holding ANY non-Firebolt spell (disappears on release or 0 MP)
+	const bool bShowChannelCircle = IsChannelingSpell();
+	if (ActiveChannelCircleFront && ActiveChannelCircleBack)
+	{
+		ActiveChannelCircleFront->SetVisibility(bShowChannelCircle);
+		ActiveChannelCircleBack->SetVisibility(bShowChannelCircle);
+		if (bShowChannelCircle)
+		{
+			const FVector CirclePos = Tip + AimDir * 55.0f;
+			const FRotator FacingRot = FRotationMatrix::MakeFromZ(AimDir).Rotator();
+			const float SpinDeg = VisualTime * 95.0f;
+			const float Pulse = 1.45f + FMath::Sin(VisualTime * 7.0f) * 0.12f;
+
+			FQuat FrontQ = FacingRot.Quaternion() * FQuat(FVector::UpVector, FMath::DegreesToRadians(SpinDeg));
+			FQuat BackQ  = FrontQ * FQuat(FVector::ForwardVector, PI);
+			ActiveChannelCircleFront->SetWorldLocationAndRotation(CirclePos + AimDir * 0.5f, FrontQ);
+			ActiveChannelCircleBack->SetWorldLocationAndRotation(CirclePos - AimDir * 0.5f, BackQ);
+			ActiveChannelCircleFront->SetWorldScale3D(FVector(Pulse, Pulse, 1.0f));
+			ActiveChannelCircleBack->SetWorldScale3D(FVector(Pulse, Pulse, 1.0f));
+
+			if (ActiveChannelCircleMid)
+			{
+				ActiveChannelCircleMid->SetVectorParameterValue(TEXT("TintColorAndOpacity"), GetChannelCircleColor());
+			}
 		}
 	}
 
@@ -1854,5 +2000,8 @@ FEnzzoMagicHudState UEnzzoMagicComponent::GetMagicHudState() const
 	}
 	Out.BrokenPropCount = BrokenPropCount;
 	Out.DummyDamageTotal = DummyDamageTotal;
+	Out.CurrentMP = CurrentMP;
+	Out.MaxMP = MaxMP;
+	Out.bIsChanneling = IsChannelingSpell();
 	return Out;
 }

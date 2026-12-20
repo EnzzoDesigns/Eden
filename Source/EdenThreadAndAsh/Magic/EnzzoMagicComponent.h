@@ -93,6 +93,12 @@ public:
 	bool CastWind();
 
 	UFUNCTION(BlueprintCallable, Category = "MagicLab|Phase4")
+	void BeginWind();
+
+	UFUNCTION(BlueprintCallable, Category = "MagicLab|Phase4")
+	void EndWind();
+
+	UFUNCTION(BlueprintCallable, Category = "MagicLab|Phase4")
 	void BeginFrost();
 
 	UFUNCTION(BlueprintCallable, Category = "MagicLab|Phase4")
@@ -135,6 +141,31 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "MagicLab")
 	bool IsChargingBlast() const { return bCharging; }
+
+	UFUNCTION(BlueprintPure, Category = "MagicLab|MP")
+	bool IsChannelingSpell() const;
+
+	UFUNCTION(BlueprintPure, Category = "MagicLab|MP")
+	float GetCurrentMP() const { return CurrentMP; }
+
+	UFUNCTION(BlueprintPure, Category = "MagicLab|MP")
+	float GetMaxMP() const { return MaxMP; }
+
+	/** Owl Mage MP pool (drains on cast / continuous hold, regenerates smoothly over time). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|MP", meta = (ClampMin = "10.0"))
+	float MaxMP = 100.0f;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "MagicLab|MP")
+	float CurrentMP = 100.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|MP", meta = (ClampMin = "0.0"))
+	float MPRegenPerSec = 14.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|MP", meta = (ClampMin = "0.0"))
+	float MPRegenDelaySec = 1.2f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|MP", meta = (ClampMin = "0.0"))
+	float FireboltMPCost = 10.0f;
 
 	/** Incremented by destructible props (Phase 2) for HUD counters. */
 	void NotifyPropBroken() { ++BrokenPropCount; }
@@ -249,12 +280,24 @@ private:
 	bool bCharging = false;
 	bool bChargingExplosion = false;
 	bool bPouringFrost = false;
+	bool bChannelingWind = false;
 	float ChargeSeconds = 0.0f;
+	float MPRegenCooldown = 0.0f;
+	float WindPulseTimer = 0.0f;
 	FVector ExplosionTargetPoint = FVector::ZeroVector;
 	bool bSeeking = false;
 	float HoldDistanceCm = 500.0f;
 	float VisualTime = 0.0f;
 	float KickTimer = 0.0f;
+
+	bool ConsumeMP(float Amount);
+	void UpdateMP(float DeltaTime);
+	float GetActiveChannelMPDrainPerSec() const;
+	FLinearColor GetChannelCircleColor() const;
+
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ActiveChannelCircleFront;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ActiveChannelCircleBack;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> ActiveChannelCircleMid;
 
 	FVector AimOrigin = FVector::ZeroVector;
 	FVector AimDir = FVector::ForwardVector;

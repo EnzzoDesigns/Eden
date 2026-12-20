@@ -116,6 +116,15 @@ struct EDENTHREADANDASH_API FEnzzoMagicHudState
 
 	UPROPERTY(BlueprintReadOnly, Category = "MagicLab|HUD")
 	int32 DummyDamageTotal = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MagicLab|MP")
+	float CurrentMP = 100.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MagicLab|MP")
+	float MaxMP = 100.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MagicLab|MP")
+	bool bIsChanneling = false;
 };
 
 UINTERFACE(MinimalAPI, Blueprintable)
