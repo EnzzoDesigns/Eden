@@ -79,13 +79,13 @@ UEnzzoMagicComponent::UEnzzoMagicComponent()
 	RuneVfx = R.Object;
 	GravityVfx = G.Object;
 
-	// Default authored magic montages (IMG_0457 single-palm & IMG_0459 dual-palm defaults; fully editable in Details -> Magic|Animations!)
-	static ConstructorHelpers::FObjectFinder<UAnimMontage> MPalmFire(TEXT("/Game/Characters/DeerArcher/Animations/Custom/AM_Eden_PalmCast_Fire.AM_Eden_PalmCast_Fire"));
-	static ConstructorHelpers::FObjectFinder<UAnimMontage> MPalmHold(TEXT("/Game/Characters/DeerArcher/Animations/Custom/AM_Eden_PalmCast_Hold.AM_Eden_PalmCast_Hold"));
-	static ConstructorHelpers::FObjectFinder<UAnimMontage> MDualPalm(TEXT("/Game/Characters/DeerArcher/Animations/Custom/AM_Eden_DualPalmCast_Hold.AM_Eden_DualPalmCast_Hold"));
-	static ConstructorHelpers::FObjectFinder<UAnimMontage> MFireFallback(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Magic_1HAttack.AM_DeerArcher_Magic_1HAttack"));
-	static ConstructorHelpers::FObjectFinder<UAnimMontage> MChanFallback(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Magic_2HCast.AM_DeerArcher_Magic_2HCast"));
-	static ConstructorHelpers::FObjectFinder<UAnimMontage> MExp(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Magic_AreaAttack.AM_DeerArcher_Magic_AreaAttack"));
+	// Default authored magic montages (native UE5 Mannequin open-palm defaults so limbs never stretch; fully editable in Details -> Magic|Animations!)
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MPalmFire(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_PalmCast_Fire.AM_Mannequin_PalmCast_Fire"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MPalmHold(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_PalmCast_Hold.AM_Mannequin_PalmCast_Hold"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MDualPalm(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_DualPalmCast_Hold.AM_Mannequin_DualPalmCast_Hold"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MExp(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_ChargedAttack.AM_Mannequin_ChargedAttack"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MFireFallback(TEXT("/Game/Characters/DeerArcher/Animations/Custom/AM_Eden_PalmCast_Fire.AM_Eden_PalmCast_Fire"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MChanFallback(TEXT("/Game/Characters/DeerArcher/Animations/Custom/AM_Eden_PalmCast_Hold.AM_Eden_PalmCast_Hold"));
 	if (MPalmFire.Succeeded())          { FireboltMontage = MPalmFire.Object; }
 	else if (MFireFallback.Succeeded()) { FireboltMontage = MFireFallback.Object; }
 	if (MPalmHold.Succeeded())          { ChannelLoopMontage = MPalmHold.Object; }

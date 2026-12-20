@@ -34,11 +34,11 @@ UEdenDeerCombatComponent::UEdenDeerCombatComponent()
 	if (GA.Succeeded()) { GatherVfx = GA.Object; }
 	if (GV.Succeeded()) { GravityVfx = GV.Object; }
 
-	static ConstructorHelpers::FObjectFinder<UAnimMontage> MC1(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Melee_Combo1.AM_DeerArcher_Melee_Combo1"));
-	static ConstructorHelpers::FObjectFinder<UAnimMontage> MC2(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Melee_Combo2.AM_DeerArcher_Melee_Combo2"));
-	static ConstructorHelpers::FObjectFinder<UAnimMontage> S1H(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Magic_1HAttack.AM_DeerArcher_Magic_1HAttack"));
-	static ConstructorHelpers::FObjectFinder<UAnimMontage> S2H(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Magic_2HCast.AM_DeerArcher_Magic_2HCast"));
-	static ConstructorHelpers::FObjectFinder<UAnimMontage> SAR(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Magic_AreaAttack.AM_DeerArcher_Magic_AreaAttack"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MC1(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_Attack_01.AM_Mannequin_Attack_01"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MC2(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_Attack_02.AM_Mannequin_Attack_02"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> S1H(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_Attack_03.AM_Mannequin_Attack_03"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> S2H(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_Attack_03.AM_Mannequin_Attack_03"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> SAR(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_ChargedAttack.AM_Mannequin_ChargedAttack"));
 	if (MC1.Succeeded()) { MeleeCombo1Montage = MC1.Object; }
 	if (MC2.Succeeded()) { MeleeCombo2Montage = MC2.Object; }
 	if (S1H.Succeeded()) { Slash1HMontage = S1H.Object; }
