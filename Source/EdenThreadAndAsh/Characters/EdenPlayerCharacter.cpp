@@ -107,7 +107,7 @@ void AEdenPlayerCharacter::BeginPlay()
 			{
 				Subsystem->AddMappingContext(DefaultMappingContext, 0);
 			}
-			if (MagicComponent)
+			if (MagicComponent && bCanUseMagic)
 			{
 				MagicComponent->AddMagicMappingContext(Subsystem);
 			}
@@ -187,7 +187,7 @@ void AEdenPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		{
 			EnhancedInputComponent->BindAction(FinisherAction, ETriggerEvent::Started, this, &AEdenPlayerCharacter::TryFinisher);
 		}
-		if (MagicComponent)
+		if (MagicComponent && bCanUseMagic)
 		{
 			MagicComponent->BindMagicInput(EnhancedInputComponent);
 		}
@@ -227,12 +227,11 @@ void AEdenPlayerCharacter::Look(const FInputActionValue& Value)
 void AEdenPlayerCharacter::StartFireBow()
 {
 	if (bIsDodging) return;
-	if (MagicComponent && MagicComponent->IsMagicStanceActive())
+	if (bCanUseMagic && MagicComponent)
 	{
 		MagicComponent->BeginCast();
 		return;
 	}
-	if (MagicComponent) MagicComponent->InterruptCast();
 	bIsAiming = true;
 	ChargeTime = 0.0f;
 	GetCharacterMovement()->MaxWalkSpeed = 250.f; // Slower movement while drawing bow
@@ -240,7 +239,7 @@ void AEdenPlayerCharacter::StartFireBow()
 
 void AEdenPlayerCharacter::ReleaseFireBow()
 {
-	if (MagicComponent && MagicComponent->IsMagicStanceActive())
+	if (bCanUseMagic && MagicComponent)
 	{
 		MagicComponent->ReleaseCast();
 		return;
@@ -274,9 +273,9 @@ void AEdenPlayerCharacter::ResetDodge()
 	bIsDodging = false;
 }
 
-void AEdenPlayerCharacter::CastAbilityX() // Volley (Spread Shot) — or Hold Q Charged Blast in Magic Stance
+void AEdenPlayerCharacter::CastAbilityX() // Volley (Spread Shot) — or Hold Q Charged Blast on Owl Mage
 {
-	if (MagicComponent && MagicComponent->IsMagicStanceActive())
+	if (bCanUseMagic && MagicComponent)
 	{
 		MagicComponent->BeginCharge();
 		return;
@@ -291,15 +290,15 @@ void AEdenPlayerCharacter::CastAbilityX() // Volley (Spread Shot) — or Hold Q 
 
 void AEdenPlayerCharacter::ReleaseAbilityX()
 {
-	if (MagicComponent && MagicComponent->IsMagicStanceActive())
+	if (bCanUseMagic && MagicComponent)
 	{
 		MagicComponent->EndCharge();
 	}
 }
 
-void AEdenPlayerCharacter::CastAbilityY() // Heavy Piercing Shot — or Hold E Gravity Telekinesis in Magic Stance
+void AEdenPlayerCharacter::CastAbilityY() // Heavy Piercing Shot — or Hold E Gravity Telekinesis on Owl Mage
 {
-	if (MagicComponent && MagicComponent->IsMagicStanceActive())
+	if (bCanUseMagic && MagicComponent)
 	{
 		MagicComponent->BeginGravity();
 		return;
@@ -312,7 +311,7 @@ void AEdenPlayerCharacter::CastAbilityY() // Heavy Piercing Shot — or Hold E G
 
 void AEdenPlayerCharacter::ReleaseAbilityY()
 {
-	if (MagicComponent && MagicComponent->IsMagicStanceActive())
+	if (bCanUseMagic && MagicComponent)
 	{
 		MagicComponent->EndGravity();
 	}

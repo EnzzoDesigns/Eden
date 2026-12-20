@@ -30,6 +30,8 @@
 #include "UI/EdenMagicHudWidget.h"
 #include "Magic/EnzzoMagicComponent.h"
 #include "Magic/EnzzoMagicPropSubsystem.h"
+#include "Characters/EdenPlayerCharacter.h"
+#include "Characters/EdenOwlMageCharacter.h"
 
 namespace
 {
@@ -439,9 +441,14 @@ void AEdenHUD::EdenBarDebug()
 
 void AEdenHUD::EdenMagicToggle()
 {
-	if (APawn* Pawn = PlayerOwner ? PlayerOwner->GetPawn() : nullptr)
+	if (AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(PlayerOwner ? PlayerOwner->GetPawn() : nullptr))
 	{
-		if (UEnzzoMagicComponent* Magic = Pawn->FindComponentByClass<UEnzzoMagicComponent>())
+		if (!Hero->bCanUseMagic)
+		{
+			UE_LOG(LogTemp, Log, TEXT("EdenMagicToggle: Magic is reserved for the Owl Mage. Run 'EdenSwitchHero' to switch."));
+			return;
+		}
+		if (UEnzzoMagicComponent* Magic = Hero->FindComponentByClass<UEnzzoMagicComponent>())
 		{
 			Magic->ToggleMagicStance();
 		}
@@ -480,5 +487,89 @@ void AEdenHUD::EdenMagicResetArena()
 		{
 			Sub->ResetTestArenaProps();
 		}
+	}
+}
+
+void AEdenHUD::EdenSwitchHero()
+{
+	APlayerController* PC = PlayerOwner;
+	UWorld* World = GetWorld();
+	if (!PC || !World)
+	{
+		return;
+	}
+
+	APawn* CurrentPawn = PC->GetPawn();
+	if (!CurrentPawn)
+	{
+		return;
+	}
+
+	const FVector Loc = CurrentPawn->GetActorLocation();
+	const FRotator Rot = CurrentPawn->GetActorRotation();
+
+	// Switching FROM Owl Mage -> Deer Archer
+	if (CurrentPawn->IsA(AEdenOwlMageCharacter::StaticClass()))
+	{
+		SavedOwlMagePawn = CurrentPawn;
+		if (UEnzzoMagicComponent* Magic = CurrentPawn->FindComponentByClass<UEnzzoMagicComponent>())
+		{
+			Magic->CancelActiveCast();
+		}
+		CurrentPawn->SetActorHiddenInGame(true);
+		CurrentPawn->SetActorEnableCollision(false);
+
+		if (SavedArcherPawn.IsValid())
+		{
+			APawn* Archer = SavedArcherPawn.Get();
+			Archer->SetActorLocationAndRotation(Loc, Rot, false, nullptr, ETeleportType::TeleportPhysics);
+			Archer->SetActorHiddenInGame(false);
+			Archer->SetActorEnableCollision(true);
+			PC->Possess(Archer);
+			UE_LOG(LogTemp, Log, TEXT("EdenSwitchHero: Possessed Deer Archer (%s)"), *Archer->GetName());
+		}
+		return;
+	}
+
+	// Switching FROM Deer Archer -> Owl Mage
+	SavedArcherPawn = CurrentPawn;
+	AEdenPlayerCharacter* SourceArcher = Cast<AEdenPlayerCharacter>(CurrentPawn);
+
+	CurrentPawn->SetActorHiddenInGame(true);
+	CurrentPawn->SetActorEnableCollision(false);
+
+	AEdenOwlMageCharacter* OwlMage = Cast<AEdenOwlMageCharacter>(SavedOwlMagePawn.Get());
+	if (!OwlMage)
+	{
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		OwlMage = World->SpawnActorDeferred<AEdenOwlMageCharacter>(
+			AEdenOwlMageCharacter::StaticClass(),
+			FTransform(Rot, Loc),
+			PC,
+			nullptr,
+			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (OwlMage)
+		{
+			OwlMage->CopyInputAssetsFrom(SourceArcher);
+			OwlMage->FinishSpawning(FTransform(Rot, Loc));
+			SavedOwlMagePawn = OwlMage;
+		}
+	}
+	else
+	{
+		OwlMage->SetActorLocationAndRotation(Loc, Rot, false, nullptr, ETeleportType::TeleportPhysics);
+		OwlMage->SetActorHiddenInGame(false);
+		OwlMage->SetActorEnableCollision(true);
+	}
+
+	if (OwlMage)
+	{
+		PC->Possess(OwlMage);
+		if (UEnzzoMagicComponent* Magic = OwlMage->FindComponentByClass<UEnzzoMagicComponent>())
+		{
+			Magic->SetMagicStanceActive(true);
+		}
+		UE_LOG(LogTemp, Log, TEXT("EdenSwitchHero: Possessed Owl Mage (%s)"), *OwlMage->GetName());
 	}
 }

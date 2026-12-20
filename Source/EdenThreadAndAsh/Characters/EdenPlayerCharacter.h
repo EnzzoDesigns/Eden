@@ -45,6 +45,10 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Magic")
 	TObjectPtr<UEnzzoMagicComponent> MagicComponent;
 
+	/** Magic is reserved for the Owl Mage hero (false on Deer Archer, true on AEdenOwlMageCharacter). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Magic")
+	bool bCanUseMagic = false;
+
 	// Stats
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Stats")
 	float MaxHealth = 100.0f;

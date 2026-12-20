@@ -93,6 +93,7 @@ public:
 	UFUNCTION(Exec) void EdenMagicSpell(int32 SpellIndex);
 	UFUNCTION(Exec) void EdenMagicSpawnArena();
 	UFUNCTION(Exec) void EdenMagicResetArena();
+	UFUNCTION(Exec) void EdenSwitchHero();
 
 protected:
 	virtual void BeginPlay() override;
@@ -115,6 +116,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UEdenAbilityBarWidget> AbilityBar;
 	UPROPERTY(Transient) TObjectPtr<UEdenControlsWidget> ControlsWidget;
 	UPROPERTY(Transient) TObjectPtr<UEdenMagicHudWidget> MagicHudWidget;
+	TWeakObjectPtr<APawn> SavedArcherPawn;
+	TWeakObjectPtr<APawn> SavedOwlMagePawn;
 	TSoftClassPtr<UUserWidget> LegacyHudClass;
 	TSoftClassPtr<UUserWidget> LegacyMenuClass;
 	TArray<TWeakObjectPtr<UUserWidget>> InjectedMenus;

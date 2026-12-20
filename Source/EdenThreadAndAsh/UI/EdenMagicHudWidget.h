@@ -28,6 +28,7 @@ private:
 	void BuildTree();
 	UEnzzoMagicComponent* ResolveMagicComponent();
 
+	TWeakObjectPtr<APawn> CachedPawn;
 	TWeakObjectPtr<UEnzzoMagicComponent> CachedMagic;
 
 	UPROPERTY(Transient) TObjectPtr<UBorder> RootPanel;

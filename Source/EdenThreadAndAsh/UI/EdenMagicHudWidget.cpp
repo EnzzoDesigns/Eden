@@ -108,16 +108,12 @@ void UEdenMagicHudWidget::NativeConstruct()
 
 UEnzzoMagicComponent* UEdenMagicHudWidget::ResolveMagicComponent()
 {
-	if (CachedMagic.IsValid())
+	APlayerController* PC = GetOwningPlayer();
+	APawn* CurrentPawn = PC ? PC->GetPawn() : nullptr;
+	if (CurrentPawn != CachedPawn.Get())
 	{
-		return CachedMagic.Get();
-	}
-	if (APlayerController* PC = GetOwningPlayer())
-	{
-		if (APawn* Pawn = PC->GetPawn())
-		{
-			CachedMagic = Pawn->FindComponentByClass<UEnzzoMagicComponent>();
-		}
+		CachedPawn = CurrentPawn;
+		CachedMagic = CurrentPawn ? CurrentPawn->FindComponentByClass<UEnzzoMagicComponent>() : nullptr;
 	}
 	return CachedMagic.Get();
 }
