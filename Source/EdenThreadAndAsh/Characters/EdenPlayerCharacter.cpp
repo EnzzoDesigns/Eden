@@ -223,6 +223,11 @@ void AEdenPlayerCharacter::Look(const FInputActionValue& Value)
 void AEdenPlayerCharacter::StartFireBow()
 {
 	if (bIsDodging) return;
+	if (MagicComponent && MagicComponent->IsMagicStanceActive())
+	{
+		MagicComponent->BeginCast();
+		return;
+	}
 	if (MagicComponent) MagicComponent->InterruptCast();
 	bIsAiming = true;
 	ChargeTime = 0.0f;
@@ -231,6 +236,11 @@ void AEdenPlayerCharacter::StartFireBow()
 
 void AEdenPlayerCharacter::ReleaseFireBow()
 {
+	if (MagicComponent && MagicComponent->IsMagicStanceActive())
+	{
+		MagicComponent->ReleaseCast();
+		return;
+	}
 	if (!bIsAiming) return;
 	bIsAiming = false;
 	GetCharacterMovement()->MaxWalkSpeed = 500.f;
@@ -260,8 +270,20 @@ void AEdenPlayerCharacter::ResetDodge()
 	bIsDodging = false;
 }
 
-void AEdenPlayerCharacter::CastAbilityX() // Volley (Spread Shot)
+void AEdenPlayerCharacter::CastAbilityX() // Volley (Spread Shot) — or Charged Blast toggle in Magic Stance
 {
+	if (MagicComponent && MagicComponent->IsMagicStanceActive())
+	{
+		if (MagicComponent->IsChargingBlast())
+		{
+			MagicComponent->EndCharge();
+		}
+		else
+		{
+			MagicComponent->BeginCharge();
+		}
+		return;
+	}
 	if (CurrentStamina < 30.0f) return;
 	CurrentStamina -= 30.0f;
 
@@ -270,8 +292,20 @@ void AEdenPlayerCharacter::CastAbilityX() // Volley (Spread Shot)
 	SpawnArrow(0.8f, 1.0f, 12.0f);
 }
 
-void AEdenPlayerCharacter::CastAbilityY() // Heavy Piercing Shot
+void AEdenPlayerCharacter::CastAbilityY() // Heavy Piercing Shot — or Gravity Telekinesis toggle in Magic Stance
 {
+	if (MagicComponent && MagicComponent->IsMagicStanceActive())
+	{
+		if (MagicComponent->IsHoldingProp())
+		{
+			MagicComponent->EndGravity();
+		}
+		else
+		{
+			MagicComponent->BeginGravity();
+		}
+		return;
+	}
 	if (CurrentStamina < 40.0f) return;
 	CurrentStamina -= 40.0f;
 

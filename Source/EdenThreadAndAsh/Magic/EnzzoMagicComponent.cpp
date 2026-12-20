@@ -3,36 +3,1164 @@
 #include "Magic/EnzzoGravityField.h"
 #include "Magic/EnzzoGrimoireActor.h"
 #include "Characters/EdenPlayerCharacter.h"
+#include "Camera/CameraComponent.h"
+#include "Components/PrimitiveComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/OverlapResult.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
-#include "NiagaraSystem.h"
-#include "NiagaraFunctionLibrary.h"
-#include "Camera/CameraComponent.h"
-#include "GameFramework/PlayerController.h"
-#include "GameFramework/Character.h"
-#include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "UObject/ConstructorHelpers.h"
-UEnzzoMagicComponent::UEnzzoMagicComponent(){PrimaryComponentTick.bCanEverTick=false;static ConstructorHelpers::FObjectFinder<UInputMappingContext> MC(TEXT("/Game/Magic/Input/IMC_EnzzoMagic.IMC_EnzzoMagic"));if(MC.Succeeded())MagicContext=MC.Object;
-#define FIND_ACTION(Prop,Path) {static ConstructorHelpers::FObjectFinder<UInputAction> F(TEXT(Path));if(F.Succeeded())Prop=F.Object;}
- FIND_ACTION(GrimoireAction,"/Game/Magic/Input/IA_EnzzoMagicGrimoire.IA_EnzzoMagicGrimoire") FIND_ACTION(CycleAction,"/Game/Magic/Input/IA_EnzzoMagicCycle.IA_EnzzoMagicCycle") FIND_ACTION(CastAction,"/Game/Magic/Input/IA_EnzzoMagicCast.IA_EnzzoMagicCast") FIND_ACTION(EmberAction,"/Game/Magic/Input/IA_EnzzoRuneEmber.IA_EnzzoRuneEmber") FIND_ACTION(TideAction,"/Game/Magic/Input/IA_EnzzoRuneTide.IA_EnzzoRuneTide") FIND_ACTION(VoidAction,"/Game/Magic/Input/IA_EnzzoRuneVoid.IA_EnzzoRuneVoid")
+
+UEnzzoMagicComponent::UEnzzoMagicComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
+
+	static ConstructorHelpers::FObjectFinder<UInputMappingContext> MC(TEXT("/Game/Magic/Input/IMC_EnzzoMagic.IMC_EnzzoMagic"));
+	if (MC.Succeeded())
+	{
+		MagicContext = MC.Object;
+	}
+
+#define FIND_ACTION(Prop, Path) \
+	{ \
+		static ConstructorHelpers::FObjectFinder<UInputAction> Finder(TEXT(Path)); \
+		if (Finder.Succeeded()) { Prop = Finder.Object; } \
+	}
+	FIND_ACTION(GrimoireAction, "/Game/Magic/Input/IA_EnzzoMagicGrimoire.IA_EnzzoMagicGrimoire")
+	FIND_ACTION(CycleAction,    "/Game/Magic/Input/IA_EnzzoMagicCycle.IA_EnzzoMagicCycle")
+	FIND_ACTION(CastAction,     "/Game/Magic/Input/IA_EnzzoMagicCast.IA_EnzzoMagicCast")
+	FIND_ACTION(EmberAction,    "/Game/Magic/Input/IA_EnzzoRuneEmber.IA_EnzzoRuneEmber")
+	FIND_ACTION(TideAction,     "/Game/Magic/Input/IA_EnzzoRuneTide.IA_EnzzoRuneTide")
+	FIND_ACTION(VoidAction,     "/Game/Magic/Input/IA_EnzzoRuneVoid.IA_EnzzoRuneVoid")
 #undef FIND_ACTION
- static ConstructorHelpers::FObjectFinder<UNiagaraSystem> F(TEXT("/Game/Magic/VFX/NS_Enzzo_FireTrail.NS_Enzzo_FireTrail")), FI(TEXT("/Game/Magic/VFX/NS_Enzzo_FireImpact.NS_Enzzo_FireImpact")), C(TEXT("/Game/Magic/VFX/NS_Enzzo_FrostTrail.NS_Enzzo_FrostTrail")), CI(TEXT("/Game/Magic/VFX/NS_Enzzo_FrostImpact.NS_Enzzo_FrostImpact")), G(TEXT("/Game/Magic/VFX/NS_Enzzo_GravityDistortion.NS_Enzzo_GravityDistortion")), GA(TEXT("/Game/Magic/VFX/NS_Enzzo_MagicGather.NS_Enzzo_MagicGather")), CC(TEXT("/Game/Magic/VFX/NS_Enzzo_CastingCircle.NS_Enzzo_CastingCircle")), R(TEXT("/Game/Magic/VFX/NS_Enzzo_RuneOrbit.NS_Enzzo_RuneOrbit"));
- RegisterDefaults();if(Spells.Num()==3){Spells[0].Trail=F.Object;Spells[0].Impact=FI.Object;Spells[1].Trail=C.Object;Spells[1].Impact=CI.Object;Spells[2].Trail=nullptr;Spells[2].Impact=G.Object;}GatherVfx=GA.Object;CircleVfx=CC.Object;RuneVfx=R.Object;GravityVfx=G.Object;}
-void UEnzzoMagicComponent::RegisterDefaults(){Spells.Reset();FEnzzoSpellDefinition A;A.Element=EEnzzoElement::Fire;A.DisplayName=TEXT("Fire");A.StaminaCost=24;A.Cooldown=1.2f;A.BaseDamage=32;Spells.Add(A);A.Element=EEnzzoElement::Frost;A.DisplayName=TEXT("Frost");A.StaminaCost=20;A.Cooldown=1.0f;A.BaseDamage=22;Spells.Add(A);A.Element=EEnzzoElement::Gravity;A.DisplayName=TEXT("Gravity");A.StaminaCost=42;A.Cooldown=7.f;A.BaseDamage=0;Spells.Add(A);}
-void UEnzzoMagicComponent::BeginPlay(){Super::BeginPlay();if(APlayerController* PC=Cast<APlayerController>(Cast<APawn>(GetOwner())?Cast<APawn>(GetOwner())->GetController():nullptr))if(auto* S=ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))AddMagicMappingContext(S);}
-void UEnzzoMagicComponent::AddMagicMappingContext(UEnhancedInputLocalPlayerSubsystem* S){if(S&&MagicContext)S->AddMappingContext(MagicContext,1);}
-void UEnzzoMagicComponent::BindMagicInput(UEnhancedInputComponent* I){if(!I)return;if(GrimoireAction)I->BindAction(GrimoireAction,ETriggerEvent::Started,this,&UEnzzoMagicComponent::OnGrimoire);if(CycleAction)I->BindAction(CycleAction,ETriggerEvent::Started,this,&UEnzzoMagicComponent::OnCycle);if(CastAction){I->BindAction(CastAction,ETriggerEvent::Started,this,&UEnzzoMagicComponent::OnCastStarted);I->BindAction(CastAction,ETriggerEvent::Completed,this,&UEnzzoMagicComponent::OnCastReleased);I->BindAction(CastAction,ETriggerEvent::Canceled,this,&UEnzzoMagicComponent::OnCastReleased);}if(EmberAction)I->BindAction(EmberAction,ETriggerEvent::Started,this,&UEnzzoMagicComponent::OnEmber);if(TideAction)I->BindAction(TideAction,ETriggerEvent::Started,this,&UEnzzoMagicComponent::OnTide);if(VoidAction)I->BindAction(VoidAction,ETriggerEvent::Started,this,&UEnzzoMagicComponent::OnVoid);}
-void UEnzzoMagicComponent::EndPlay(const EEndPlayReason::Type R){if(GetWorld()){GetWorld()->GetTimerManager().ClearTimer(ChargeTimer);GetWorld()->GetTimerManager().ClearTimer(StateTimer);}if(APlayerController* PC=Cast<APlayerController>(Cast<APawn>(GetOwner())?Cast<APawn>(GetOwner())->GetController():nullptr))if(auto* S=ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))if(MagicContext)S->RemoveMappingContext(MagicContext);Super::EndPlay(R);}
-void UEnzzoMagicComponent::OnGrimoire(const FInputActionValue&){ToggleGrimoire();}void UEnzzoMagicComponent::OnCycle(const FInputActionValue&){CycleSpell();}void UEnzzoMagicComponent::OnCastStarted(const FInputActionValue&){BeginCast();}void UEnzzoMagicComponent::OnCastReleased(const FInputActionValue&){ReleaseCast();}void UEnzzoMagicComponent::OnEmber(const FInputActionValue&){AddRune(EEnzzoRune::Ember);}void UEnzzoMagicComponent::OnTide(const FInputActionValue&){AddRune(EEnzzoRune::Tide);}void UEnzzoMagicComponent::OnVoid(const FInputActionValue&){AddRune(EEnzzoRune::Void);}
-void UEnzzoMagicComponent::SetState(EEnzzoCastState S){CastState=S;}
-void UEnzzoMagicComponent::ToggleGrimoire(){bGrimoireOpen=!bGrimoireOpen;if(!Grimoire&&GetWorld()){FVector P=GetOwner()->GetActorLocation()+GetOwner()->GetActorForwardVector()*95.f+FVector(0,0,95);Grimoire=GetWorld()->SpawnActor<AEnzzoGrimoireActor>(P,GetOwner()->GetActorRotation());if(Grimoire)Grimoire->AttachToActor(GetOwner(),FAttachmentTransformRules::KeepWorldTransform);}if(Grimoire){Grimoire->SetActorHiddenInGame(false);Grimoire->SetOpen(bGrimoireOpen);} }
-void UEnzzoMagicComponent::CycleSpell(){SelectedElement=SelectedElement==EEnzzoElement::Fire?EEnzzoElement::Frost:SelectedElement==EEnzzoElement::Frost?EEnzzoElement::Gravity:EEnzzoElement::Fire;if(Grimoire)Grimoire->SetSelection(SelectedElement);}
-void UEnzzoMagicComponent::AddRune(EEnzzoRune R){if(Runes.Num()>=2)Runes.RemoveAt(0);Runes.Add(R);if(Runes.Num()==2&&Runes[0]==Runes[1]){SelectedElement=R==EEnzzoRune::Ember?EEnzzoElement::Fire:R==EEnzzoRune::Tide?EEnzzoElement::Frost:EEnzzoElement::Gravity;if(Grimoire)Grimoire->SetSelection(SelectedElement);}if(CircleVfx)UNiagaraFunctionLibrary::SpawnSystemAttached(CircleVfx,Cast<ACharacter>(GetOwner())?Cast<ACharacter>(GetOwner())->GetMesh():nullptr,TEXT("root"),FVector(0,0,-80),FRotator(-90,0,0),EAttachLocation::KeepRelativeOffset,true);if(RuneVfx)UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(),RuneVfx,GetOwner()->GetActorLocation()+FVector(0,0,100));}
-void UEnzzoMagicComponent::BeginCast(){if(CastState==EEnzzoCastState::Charging)return;const float Now=GetWorld()->GetTimeSeconds();for(const auto& S:Spells)if(S.Element==SelectedElement&&CooldownEnds.FindRef(SelectedElement)>Now)return;ChargeSeconds=0;SetState(EEnzzoCastState::Gathering);if(GatherVfx)UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(),GatherVfx,GetOwner()->GetActorLocation()+FVector(0,0,90));SetState(EEnzzoCastState::Charging);GetWorld()->GetTimerManager().SetTimer(ChargeTimer,[this](){ChargeSeconds=FMath::Min(ChargeSeconds+.05f,1.5f);},.05f,true);}
-void UEnzzoMagicComponent::ReleaseCast(){if(CastState!=EEnzzoCastState::Charging)return;GetWorld()->GetTimerManager().ClearTimer(ChargeTimer);const float C=FMath::Clamp(ChargeSeconds/1.5f,0.f,1.f);SetState(EEnzzoCastState::Casting);SpawnSpell(C);SetState(EEnzzoCastState::Release);GetWorld()->GetTimerManager().SetTimer(StateTimer,[this](){SetState(EEnzzoCastState::Idle);},.35f,false);}
-void UEnzzoMagicComponent::InterruptCast(){if(CastState!=EEnzzoCastState::Charging)return;GetWorld()->GetTimerManager().ClearTimer(ChargeTimer);SetState(EEnzzoCastState::Interrupted);GetWorld()->GetTimerManager().SetTimer(StateTimer,[this](){SetState(EEnzzoCastState::Idle);},.3f,false);}
-FVector UEnzzoMagicComponent::TargetPoint(FVector& Dir)const{ACharacter* C=Cast<ACharacter>(GetOwner());if(!C)return GetOwner()->GetActorLocation()+GetOwner()->GetActorForwardVector()*1000;APlayerController* PC=Cast<APlayerController>(C->GetController());FVector Start=C->GetPawnViewLocation();Dir=PC?PC->GetControlRotation().Vector():C->GetActorForwardVector();FHitResult H;FCollisionQueryParams Q(SCENE_QUERY_STAT(EnzzoTarget),false,C);if(GetWorld()->LineTraceSingleByChannel(H,Start,Start+Dir*5000,ECC_Visibility,Q))return H.ImpactPoint;return Start+Dir*5000;}
-void UEnzzoMagicComponent::SpawnSpell(float Charge){AEdenPlayerCharacter* P=Cast<AEdenPlayerCharacter>(GetOwner());if(!P)return;FEnzzoSpellDefinition* S=Spells.FindByPredicate([this](const FEnzzoSpellDefinition& X){return X.Element==SelectedElement;});if(!S||P->CurrentStamina<S->StaminaCost)return;P->CurrentStamina-=S->StaminaCost;CooldownEnds.Add(S->Element,GetWorld()->GetTimeSeconds()+S->Cooldown);FVector Dir;FVector Aim=TargetPoint(Dir);if(S->Element==EEnzzoElement::Gravity){FVector Loc=FMath::Lerp(P->GetActorLocation()+Dir*600.f,Aim,.35f);auto* F=GetWorld()->SpawnActor<AEnzzoGravityField>(Loc,FRotator::ZeroRotator);if(F)F->Configure(650.f+150.f*Charge,4.f+2.f*Charge,850000.f,GravityVfx);return;}FVector Spawn=P->GetActorLocation()+FVector(0,0,75)+P->GetActorForwardVector()*65.f;FTransform T(Dir.Rotation(),Spawn);auto* Proj=GetWorld()->SpawnActorDeferred<AEnzzoMagicProjectile>(AEnzzoMagicProjectile::StaticClass(),T,P,P,ESpawnActorCollisionHandlingMethod::AlwaysSpawn);if(Proj){Proj->Configure(S->Element,S->BaseDamage,Charge,S->Trail,S->Impact);UGameplayStatics::FinishSpawningActor(Proj,T);}}
+
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> F(TEXT("/Game/Magic/VFX/NS_Enzzo_FireTrail.NS_Enzzo_FireTrail"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> FI(TEXT("/Game/Magic/VFX/NS_Enzzo_FireImpact.NS_Enzzo_FireImpact"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> C(TEXT("/Game/Magic/VFX/NS_Enzzo_FrostTrail.NS_Enzzo_FrostTrail"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> CI(TEXT("/Game/Magic/VFX/NS_Enzzo_FrostImpact.NS_Enzzo_FrostImpact"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> G(TEXT("/Game/Magic/VFX/NS_Enzzo_GravityDistortion.NS_Enzzo_GravityDistortion"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> GA(TEXT("/Game/Magic/VFX/NS_Enzzo_MagicGather.NS_Enzzo_MagicGather"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> CC(TEXT("/Game/Magic/VFX/NS_Enzzo_CastingCircle.NS_Enzzo_CastingCircle"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> R(TEXT("/Game/Magic/VFX/NS_Enzzo_RuneOrbit.NS_Enzzo_RuneOrbit"));
+
+	RegisterDefaults();
+	if (Spells.Num() == 3)
+	{
+		Spells[0].Trail = F.Object;
+		Spells[0].Impact = FI.Object;
+		Spells[1].Trail = C.Object;
+		Spells[1].Impact = CI.Object;
+		Spells[2].Trail = nullptr;
+		Spells[2].Impact = G.Object;
+	}
+	GatherVfx = GA.Object;
+	CircleVfx = CC.Object;
+	RuneVfx = R.Object;
+	GravityVfx = G.Object;
+}
+
+void UEnzzoMagicComponent::RegisterDefaults()
+{
+	Spells.Reset();
+
+	FEnzzoSpellDefinition FireDef;
+	FireDef.Element = EEnzzoElement::Fire;
+	FireDef.DisplayName = TEXT("Firebolt");
+	FireDef.StaminaCost = FireboltStaminaCost;
+	FireDef.Cooldown = FEnzzoMagicLabConfig::FireboltCooldown;
+	FireDef.BaseDamage = FEnzzoMagicLabConfig::FireboltDamage;
+	Spells.Add(FireDef);
+
+	FEnzzoSpellDefinition FrostDef;
+	FrostDef.Element = EEnzzoElement::Frost;
+	FrostDef.DisplayName = TEXT("Charged Blast");
+	FrostDef.StaminaCost = ChargedBlastStaminaCost;
+	FrostDef.Cooldown = FEnzzoMagicLabConfig::ChargedBlastCooldown;
+	FrostDef.BaseDamage = FEnzzoMagicLabConfig::BlastMaxDamage;
+	Spells.Add(FrostDef);
+
+	FEnzzoSpellDefinition GravDef;
+	GravDef.Element = EEnzzoElement::Gravity;
+	GravDef.DisplayName = TEXT("Gravity");
+	GravDef.StaminaCost = GravityThrowStaminaCost;
+	GravDef.Cooldown = FEnzzoMagicLabConfig::GravityCooldown;
+	GravDef.BaseDamage = 0.0f;
+	Spells.Add(GravDef);
+}
+
+void UEnzzoMagicComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (APawn* OwnerPawn = Cast<APawn>(GetOwner()))
+	{
+		if (APlayerController* PC = Cast<APlayerController>(OwnerPawn->GetController()))
+		{
+			if (UEnhancedInputLocalPlayerSubsystem* Sub = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
+			{
+				AddMagicMappingContext(Sub);
+			}
+		}
+	}
+	UpdateTickState();
+}
+
+void UEnzzoMagicComponent::EndPlay(const EEndPlayReason::Type Reason)
+{
+	CancelActiveCast();
+	HideVisualHelpers();
+
+	if (APawn* OwnerPawn = Cast<APawn>(GetOwner()))
+	{
+		if (APlayerController* PC = Cast<APlayerController>(OwnerPawn->GetController()))
+		{
+			if (UEnhancedInputLocalPlayerSubsystem* Sub = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PC->GetLocalPlayer()))
+			{
+				if (MagicContext)
+				{
+					Sub->RemoveMappingContext(MagicContext);
+				}
+			}
+		}
+	}
+
+	Super::EndPlay(Reason);
+}
+
+void UEnzzoMagicComponent::AddMagicMappingContext(UEnhancedInputLocalPlayerSubsystem* Subsystem)
+{
+	if (Subsystem && MagicContext)
+	{
+		Subsystem->AddMappingContext(MagicContext, 1);
+	}
+}
+
+void UEnzzoMagicComponent::BindMagicInput(UEnhancedInputComponent* Input)
+{
+	if (!Input)
+	{
+		return;
+	}
+	if (GrimoireAction)
+	{
+		Input->BindAction(GrimoireAction, ETriggerEvent::Started, this, &UEnzzoMagicComponent::OnGrimoire);
+	}
+	if (CycleAction)
+	{
+		Input->BindAction(CycleAction, ETriggerEvent::Started, this, &UEnzzoMagicComponent::OnCycle);
+	}
+	if (CastAction)
+	{
+		Input->BindAction(CastAction, ETriggerEvent::Started, this, &UEnzzoMagicComponent::OnCastStarted);
+		Input->BindAction(CastAction, ETriggerEvent::Completed, this, &UEnzzoMagicComponent::OnCastReleased);
+		Input->BindAction(CastAction, ETriggerEvent::Canceled, this, &UEnzzoMagicComponent::OnCastReleased);
+	}
+	if (EmberAction)
+	{
+		Input->BindAction(EmberAction, ETriggerEvent::Started, this, &UEnzzoMagicComponent::OnEmberStarted);
+		Input->BindAction(EmberAction, ETriggerEvent::Completed, this, &UEnzzoMagicComponent::OnEmberReleased);
+		Input->BindAction(EmberAction, ETriggerEvent::Canceled, this, &UEnzzoMagicComponent::OnEmberReleased);
+	}
+	if (TideAction)
+	{
+		Input->BindAction(TideAction, ETriggerEvent::Started, this, &UEnzzoMagicComponent::OnTideStarted);
+		Input->BindAction(TideAction, ETriggerEvent::Completed, this, &UEnzzoMagicComponent::OnTideReleased);
+		Input->BindAction(TideAction, ETriggerEvent::Canceled, this, &UEnzzoMagicComponent::OnTideReleased);
+	}
+	if (VoidAction)
+	{
+		Input->BindAction(VoidAction, ETriggerEvent::Started, this, &UEnzzoMagicComponent::OnVoidStarted);
+	}
+}
+
+// ---- Input handlers ----
+
+void UEnzzoMagicComponent::OnGrimoire(const FInputActionValue&) { ToggleMagicStance(); }
+void UEnzzoMagicComponent::OnCycle(const FInputActionValue&) { CycleSpell(); }
+void UEnzzoMagicComponent::OnCastStarted(const FInputActionValue&) { BeginCast(); }
+void UEnzzoMagicComponent::OnCastReleased(const FInputActionValue&) { ReleaseCast(); }
+
+void UEnzzoMagicComponent::OnEmberStarted(const FInputActionValue&)
+{
+	if (bMagicStanceActive)
+	{
+		PressLabRune(EEnzzoRuneKey::Vael);
+	}
+	else
+	{
+		AddRune(EEnzzoRune::Ember);
+	}
+}
+
+void UEnzzoMagicComponent::OnEmberReleased(const FInputActionValue&)
+{
+	if (bMagicStanceActive)
+	{
+		ReleaseLabRune(EEnzzoRuneKey::Vael);
+	}
+}
+
+void UEnzzoMagicComponent::OnTideStarted(const FInputActionValue&)
+{
+	if (bMagicStanceActive)
+	{
+		PressLabRune(EEnzzoRuneKey::Orun);
+	}
+	else
+	{
+		AddRune(EEnzzoRune::Tide);
+	}
+}
+
+void UEnzzoMagicComponent::OnTideReleased(const FInputActionValue&)
+{
+	if (bMagicStanceActive)
+	{
+		ReleaseLabRune(EEnzzoRuneKey::Orun);
+	}
+}
+
+void UEnzzoMagicComponent::OnVoidStarted(const FInputActionValue&)
+{
+	AddRune(EEnzzoRune::Void);
+}
+
+// ---- Magic Stance & Grimoire ----
+
+void UEnzzoMagicComponent::SetMagicStanceActive(bool bActive)
+{
+	if (bMagicStanceActive == bActive)
+	{
+		return;
+	}
+	bMagicStanceActive = bActive;
+	bGrimoireOpen = bActive;
+
+	if (!bMagicStanceActive)
+	{
+		CancelActiveCast();
+		RuneRecognizer.Reset();
+		CandidatePrimitive.Reset();
+		HideVisualHelpers();
+	}
+	else
+	{
+		EnsureVisualHelpers();
+	}
+
+	if (!Grimoire && GetWorld() && GetOwner() && bGrimoireOpen)
+	{
+		const FVector SpawnLoc = GetOwner()->GetActorLocation() + GetOwner()->GetActorForwardVector() * 95.0f + FVector(0.0f, 0.0f, 95.0f);
+		Grimoire = GetWorld()->SpawnActor<AEnzzoGrimoireActor>(SpawnLoc, GetOwner()->GetActorRotation());
+		if (Grimoire)
+		{
+			Grimoire->AttachToActor(GetOwner(), FAttachmentTransformRules::KeepWorldTransform);
+			Grimoire->SetSelection(SelectedElement);
+		}
+	}
+	if (Grimoire)
+	{
+		Grimoire->SetActorHiddenInGame(false);
+		Grimoire->SetOpen(bGrimoireOpen);
+	}
+
+	UpdateTickState();
+	OnMagicStanceChanged.Broadcast(bMagicStanceActive);
+}
+
+void UEnzzoMagicComponent::ToggleMagicStance()
+{
+	SetMagicStanceActive(!bMagicStanceActive);
+}
+
+void UEnzzoMagicComponent::ToggleGrimoire()
+{
+	ToggleMagicStance();
+}
+
+void UEnzzoMagicComponent::SelectLabSpell(EEnzzoMagicLabSpell Spell)
+{
+	if (Spell == EEnzzoMagicLabSpell::Count)
+	{
+		return;
+	}
+	SelectedLabSpell = Spell;
+	SyncElementFromLabSpell();
+	if (Grimoire)
+	{
+		Grimoire->SetSelection(SelectedElement);
+	}
+}
+
+void UEnzzoMagicComponent::CycleSpell()
+{
+	const int32 Next = (static_cast<int32>(SelectedLabSpell) + 1) % static_cast<int32>(EEnzzoMagicLabSpell::Count);
+	SelectLabSpell(static_cast<EEnzzoMagicLabSpell>(Next));
+}
+
+void UEnzzoMagicComponent::SyncElementFromLabSpell()
+{
+	switch (SelectedLabSpell)
+	{
+	case EEnzzoMagicLabSpell::Firebolt:     SelectedElement = EEnzzoElement::Fire; break;
+	case EEnzzoMagicLabSpell::Gravity:      SelectedElement = EEnzzoElement::Gravity; break;
+	case EEnzzoMagicLabSpell::ChargedBlast: SelectedElement = EEnzzoElement::Frost; break;
+	default:                                SelectedElement = EEnzzoElement::Fire; break;
+	}
+}
+
+void UEnzzoMagicComponent::SetState(EEnzzoCastState NewState)
+{
+	CastState = NewState;
+}
+
+// ---- Unified Cast Entry Points ----
+
+void UEnzzoMagicComponent::BeginCast()
+{
+	if (!bMagicStanceActive)
+	{
+		return;
+	}
+	switch (SelectedLabSpell)
+	{
+	case EEnzzoMagicLabSpell::Firebolt:
+		FireFirebolt();
+		break;
+	case EEnzzoMagicLabSpell::Gravity:
+		BeginGravity();
+		break;
+	case EEnzzoMagicLabSpell::ChargedBlast:
+		BeginCharge();
+		break;
+	default:
+		break;
+	}
+}
+
+void UEnzzoMagicComponent::ReleaseCast()
+{
+	if (bSeeking || HeldPrimitive.IsValid())
+	{
+		EndGravity();
+	}
+	if (bCharging)
+	{
+		EndCharge();
+	}
+}
+
+void UEnzzoMagicComponent::InterruptCast()
+{
+	if (bCharging || bSeeking || HeldPrimitive.IsValid())
+	{
+		CancelActiveCast();
+		SetState(EEnzzoCastState::Interrupted);
+	}
+}
+
+void UEnzzoMagicComponent::CancelActiveCast()
+{
+	bSeeking = false;
+	bCharging = false;
+	ChargeSeconds = 0.0f;
+	ReleaseHeldPrimitive(false);
+	SetState(EEnzzoCastState::Idle);
+	UpdateTickState();
+}
+
+// ---- Core Enzzo Magic Lab Spells (src/game/spells.ts) ----
+
+bool UEnzzoMagicComponent::FireFirebolt()
+{
+	if (Cooldowns[0] > 0.0f || bCharging)
+	{
+		return false;
+	}
+	AEdenPlayerCharacter* Player = Cast<AEdenPlayerCharacter>(GetOwner());
+	if (Player && FireboltStaminaCost > 0.0f && Player->CurrentStamina < FireboltStaminaCost)
+	{
+		return false;
+	}
+
+	UpdateAim();
+	const FEnzzoBlastParams Params = FEnzzoMagicLabConfig::FireboltParams();
+	if (!LaunchLabProjectile(EEnzzoMagicLabSpell::Firebolt, Params, FEnzzoMagicLabConfig::FireboltLifeSec))
+	{
+		return false;
+	}
+
+	if (Player && FireboltStaminaCost > 0.0f)
+	{
+		Player->CurrentStamina = FMath::Max(0.0f, Player->CurrentStamina - FireboltStaminaCost);
+	}
+
+	Cooldowns[0] = FEnzzoMagicLabConfig::FireboltCooldown;
+	KickTimer = 0.25f;
+	SetState(EEnzzoCastState::Release);
+	UpdateTickState();
+	return true;
+}
+
+void UEnzzoMagicComponent::BeginGravity()
+{
+	if (Cooldowns[1] > 0.0f || bCharging)
+	{
+		return;
+	}
+	bSeeking = true;
+	SetState(EEnzzoCastState::Gathering);
+	EnsureVisualHelpers();
+	UpdateAim();
+	if (!HeldPrimitive.IsValid() && CandidatePrimitive.IsValid())
+	{
+		GrabPrimitive(CandidatePrimitive.Get());
+	}
+	UpdateTickState();
+}
+
+void UEnzzoMagicComponent::EndGravity()
+{
+	bSeeking = false;
+	if (!HeldPrimitive.IsValid())
+	{
+		SetState(EEnzzoCastState::Idle);
+		UpdateTickState();
+		return;
+	}
+
+	UpdateAim();
+	ReleaseHeldPrimitive(true);
+
+	if (AEdenPlayerCharacter* Player = Cast<AEdenPlayerCharacter>(GetOwner()))
+	{
+		if (GravityThrowStaminaCost > 0.0f)
+		{
+			Player->CurrentStamina = FMath::Max(0.0f, Player->CurrentStamina - GravityThrowStaminaCost);
+		}
+	}
+
+	Cooldowns[1] = FEnzzoMagicLabConfig::GravityCooldown;
+	KickTimer = 0.25f;
+	SetState(EEnzzoCastState::Release);
+	UpdateTickState();
+}
+
+void UEnzzoMagicComponent::BeginCharge()
+{
+	if (Cooldowns[2] > 0.0f || bCharging || HeldPrimitive.IsValid())
+	{
+		return;
+	}
+	bSeeking = false;
+	bCharging = true;
+	ChargeSeconds = 0.0f;
+	SetState(EEnzzoCastState::Charging);
+	EnsureVisualHelpers();
+
+	if (GatherVfx && GetWorld())
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), GatherVfx, GetCastOriginWorld());
+	}
+	UpdateTickState();
+}
+
+void UEnzzoMagicComponent::EndCharge()
+{
+	if (!bCharging)
+	{
+		return;
+	}
+	const float Level = FEnzzoMagicRules::ChargeLevel(ChargeSeconds);
+	bCharging = false;
+	ChargeSeconds = 0.0f;
+
+	AEdenPlayerCharacter* Player = Cast<AEdenPlayerCharacter>(GetOwner());
+	if (Player && ChargedBlastStaminaCost > 0.0f && Player->CurrentStamina < ChargedBlastStaminaCost)
+	{
+		SetState(EEnzzoCastState::Interrupted);
+		UpdateTickState();
+		return;
+	}
+
+	UpdateAim();
+	const FEnzzoBlastParams Params = FEnzzoMagicRules::ComputeBlastParams(Level);
+	if (LaunchLabProjectile(EEnzzoMagicLabSpell::ChargedBlast, Params, FEnzzoMagicLabConfig::BlastLifeSec))
+	{
+		if (Player && ChargedBlastStaminaCost > 0.0f)
+		{
+			Player->CurrentStamina = FMath::Max(0.0f, Player->CurrentStamina - ChargedBlastStaminaCost);
+		}
+		Cooldowns[2] = FEnzzoMagicLabConfig::ChargedBlastCooldown;
+		KickTimer = 0.35f;
+		SetState(EEnzzoCastState::Release);
+	}
+	else
+	{
+		SetState(EEnzzoCastState::Idle);
+	}
+	UpdateTickState();
+}
+
+// ---- Rune Recognizer ----
+
+void UEnzzoMagicComponent::PressLabRune(EEnzzoRuneKey RuneKey)
+{
+	if (!GetWorld())
+	{
+		return;
+	}
+	RuneRecognizer.Press(RuneKey, GetWorld()->GetTimeSeconds());
+	if (RuneVfx && GetOwner())
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), RuneVfx, GetOwner()->GetActorLocation() + FVector(0.0f, 0.0f, 100.0f));
+	}
+	UpdateTickState();
+}
+
+void UEnzzoMagicComponent::ReleaseLabRune(EEnzzoRuneKey RuneKey)
+{
+	if (!GetWorld())
+	{
+		return;
+	}
+	const FEnzzoRuneCombo* Completed = RuneRecognizer.Release(RuneKey, GetWorld()->GetTimeSeconds());
+	if (Completed)
+	{
+		LastRecognizedComboId = Completed->Id;
+		if (Completed->SpellId == TEXT("explosion"))
+		{
+			SelectLabSpell(EEnzzoMagicLabSpell::ChargedBlast);
+		}
+		else if (Completed->SpellId == TEXT("singularity"))
+		{
+			SelectLabSpell(EEnzzoMagicLabSpell::Gravity);
+		}
+		if (CircleVfx)
+		{
+			if (ACharacter* Char = Cast<ACharacter>(GetOwner()))
+			{
+				UNiagaraFunctionLibrary::SpawnSystemAttached(
+					CircleVfx,
+					Char->GetMesh(),
+					TEXT("root"),
+					FVector(0.0f, 0.0f, -80.0f),
+					FRotator(-90.0f, 0.0f, 0.0f),
+					EAttachLocation::KeepRelativeOffset,
+					true);
+			}
+		}
+		OnRuneComboTriggered.Broadcast(*Completed);
+	}
+}
+
+void UEnzzoMagicComponent::AddRune(EEnzzoRune Rune)
+{
+	if (LegacyRunes.Num() >= 2)
+	{
+		LegacyRunes.RemoveAt(0);
+	}
+	LegacyRunes.Add(Rune);
+	if (LegacyRunes.Num() == 2 && LegacyRunes[0] == LegacyRunes[1])
+	{
+		SelectLabSpell(Rune == EEnzzoRune::Ember
+			? EEnzzoMagicLabSpell::Firebolt
+			: (Rune == EEnzzoRune::Tide ? EEnzzoMagicLabSpell::ChargedBlast : EEnzzoMagicLabSpell::Gravity));
+	}
+}
+
+// ---- Tick ----
+
+void UEnzzoMagicComponent::UpdateTickState()
+{
+	const bool bHasCooldown = (Cooldowns[0] > 0.0f || Cooldowns[1] > 0.0f || Cooldowns[2] > 0.0f);
+	const bool bActive = bMagicStanceActive || bCharging || bSeeking || HeldPrimitive.IsValid() || bHasCooldown || KickTimer > 0.0f;
+	SetComponentTickEnabled(bActive);
+}
+
+void UEnzzoMagicComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	VisualTime += DeltaTime;
+	for (int32 i = 0; i < 3; ++i)
+	{
+		Cooldowns[i] = FMath::Max(0.0f, Cooldowns[i] - DeltaTime);
+	}
+	if (bCharging)
+	{
+		ChargeSeconds += DeltaTime;
+	}
+	if (KickTimer > 0.0f)
+	{
+		KickTimer = FMath::Max(0.0f, KickTimer - DeltaTime);
+	}
+
+	if (GetWorld())
+	{
+		RuneRecognizer.Tick(GetWorld()->GetTimeSeconds());
+	}
+
+	if (bMagicStanceActive || bSeeking || HeldPrimitive.IsValid())
+	{
+		UpdateAim();
+		if (bSeeking && !HeldPrimitive.IsValid() && CandidatePrimitive.IsValid())
+		{
+			GrabPrimitive(CandidatePrimitive.Get());
+		}
+		TickTelekinesis(DeltaTime);
+	}
+
+	// Update Magic Lab cast state machine (smallmagic/combo.js)
+	FEnzzoCastFrameInput FrameInput;
+	FrameInput.Gather = bCharging ? FEnzzoMagicRules::ChargeLevel(ChargeSeconds) : 0.0f;
+	FrameInput.bFlow = HeldPrimitive.IsValid() || bSeeking;
+	FrameInput.Kick = KickTimer;
+	LabCastSnapshot = FEnzzoRuneRecognizer::NextCastState(LabCastSnapshot, FrameInput, DeltaTime);
+
+	if (bMagicStanceActive || bCharging || HeldPrimitive.IsValid())
+	{
+		UpdateVisualHelpers(DeltaTime);
+	}
+	else
+	{
+		HideVisualHelpers();
+	}
+
+	UpdateTickState();
+}
+
+// ---- Aiming & Telekinesis Internals ----
+
+FVector UEnzzoMagicComponent::GetCastOriginWorld() const
+{
+	if (const ACharacter* Char = Cast<ACharacter>(GetOwner()))
+	{
+		return Char->GetActorLocation()
+			+ Char->GetActorForwardVector() * 65.0f
+			+ Char->GetActorRightVector() * 22.0f
+			+ FVector(0.0f, 0.0f, 55.0f);
+	}
+	return GetOwner() ? GetOwner()->GetActorLocation() : FVector::ZeroVector;
+}
+
+void UEnzzoMagicComponent::UpdateAim()
+{
+	UWorld* World = GetWorld();
+	AActor* OwnerActor = GetOwner();
+	if (!World || !OwnerActor)
+	{
+		return;
+	}
+
+	FVector CamLoc = OwnerActor->GetActorLocation() + FVector(0.0f, 0.0f, 70.0f);
+	FVector CamDir = OwnerActor->GetActorForwardVector();
+	float ArmLen = 400.0f;
+
+	if (const AEdenPlayerCharacter* EdenChar = Cast<AEdenPlayerCharacter>(OwnerActor))
+	{
+		if (EdenChar->FollowCamera)
+		{
+			CamLoc = EdenChar->FollowCamera->GetComponentLocation();
+			CamDir = EdenChar->FollowCamera->GetForwardVector();
+		}
+		if (EdenChar->CameraBoom)
+		{
+			ArmLen = EdenChar->CameraBoom->TargetArmLength;
+		}
+	}
+	else if (const APawn* Pawn = Cast<APawn>(OwnerActor))
+	{
+		if (const APlayerController* PC = Cast<APlayerController>(Pawn->GetController()))
+		{
+			FRotator ViewRot;
+			PC->GetPlayerViewPoint(CamLoc, ViewRot);
+			CamDir = ViewRot.Vector();
+		}
+	}
+
+	AimDir = CamDir.GetSafeNormal();
+	AimOrigin = CamLoc + AimDir * (ArmLen * 0.85f);
+
+	const float AimRangeCm = FEnzzoMagicLabConfig::AimRangeM * FEnzzoMagicLabConfig::MetersToCm;
+	const float GravityRangeCm = FEnzzoMagicLabConfig::GravityRangeM * FEnzzoMagicLabConfig::MetersToCm;
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(EnzzoMagicAim), false, OwnerActor);
+	if (HeldPrimitive.IsValid() && HeldPrimitive->GetOwner())
+	{
+		Params.AddIgnoredActor(HeldPrimitive->GetOwner());
+	}
+
+	FHitResult Hit;
+	CandidatePrimitive.Reset();
+
+	const bool bHit = World->LineTraceSingleByChannel(Hit, AimOrigin, AimOrigin + AimDir * AimRangeCm, ECC_Visibility, Params);
+	if (bHit)
+	{
+		AimPoint = Hit.ImpactPoint;
+		UPrimitiveComponent* HitPrim = Hit.GetComponent();
+		if (IsComponentLiftable(HitPrim))
+		{
+			const float DistToPlayer = FVector::Dist(GetPrimitiveCenterWorld(HitPrim), OwnerActor->GetActorLocation());
+			if (DistToPlayer <= GravityRangeCm)
+			{
+				CandidatePrimitive = HitPrim;
+			}
+		}
+	}
+	else
+	{
+		AimPoint = AimOrigin + AimDir * AimRangeCm;
+	}
+
+	if (!CandidatePrimitive.IsValid() && !HeldPrimitive.IsValid())
+	{
+		const float MaxAlong = bHit ? (Hit.Distance + 100.0f) : AimRangeCm;
+		CandidatePrimitive = FindNearestLiftableToAim(MaxAlong);
+	}
+}
+
+UPrimitiveComponent* UEnzzoMagicComponent::FindNearestLiftableToAim(float MaxAlongCm) const
+{
+	UWorld* World = GetWorld();
+	AActor* OwnerActor = GetOwner();
+	if (!World || !OwnerActor)
+	{
+		return nullptr;
+	}
+
+	const float GravityRangeCm = FEnzzoMagicLabConfig::GravityRangeM * FEnzzoMagicLabConfig::MetersToCm;
+	const float AimAssistCm = FEnzzoMagicLabConfig::GravityAimAssistM * FEnzzoMagicLabConfig::MetersToCm;
+
+	TArray<FOverlapResult> Overlaps;
+	FCollisionObjectQueryParams ObjParams;
+	ObjParams.AddObjectTypesToQuery(ECC_PhysicsBody);
+	ObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(EnzzoMagicAimAssist), false, OwnerActor);
+	World->OverlapMultiByObjectType(
+		Overlaps,
+		OwnerActor->GetActorLocation(),
+		FQuat::Identity,
+		ObjParams,
+		FCollisionShape::MakeSphere(GravityRangeCm),
+		QueryParams);
+
+	UPrimitiveComponent* Best = nullptr;
+	float BestOff = MAX_flt;
+
+	for (const FOverlapResult& O : Overlaps)
+	{
+		UPrimitiveComponent* Prim = O.GetComponent();
+		if (!IsComponentLiftable(Prim))
+		{
+			continue;
+		}
+		const FVector Center = GetPrimitiveCenterWorld(Prim);
+		if (FVector::Dist(Center, OwnerActor->GetActorLocation()) > GravityRangeCm)
+		{
+			continue;
+		}
+		const FVector Rel = Center - AimOrigin;
+		const float Along = FVector::DotProduct(Rel, AimDir);
+		if (Along < 50.0f || Along > MaxAlongCm)
+		{
+			continue;
+		}
+		const float OffSq = FMath::Max(0.0f, Rel.SizeSquared() - Along * Along);
+		const float Off = FMath::Sqrt(OffSq);
+		const FVector Half = GetPrimitiveHalfExtentsCm(Prim);
+		const float Allowed = FMath::Min(90.0f, FMath::Max3(Half.X, Half.Y, Half.Z)) + AimAssistCm;
+		if (Off <= Allowed && Off < BestOff)
+		{
+			Best = Prim;
+			BestOff = Off;
+		}
+	}
+
+	return Best;
+}
+
+bool UEnzzoMagicComponent::IsComponentLiftable(const UPrimitiveComponent* Prim) const
+{
+	if (!Prim || !Prim->IsSimulatingPhysics())
+	{
+		return false;
+	}
+	if (AActor* OwnerActor = Prim->GetOwner())
+	{
+		if (OwnerActor == GetOwner())
+		{
+			return false;
+		}
+		if (const IEnzzoMagicPropInterface* Prop = Cast<IEnzzoMagicPropInterface>(OwnerActor))
+		{
+			return Prop->IsMagicPropLiftable();
+		}
+	}
+	return true;
+}
+
+FVector UEnzzoMagicComponent::GetPrimitiveCenterWorld(const UPrimitiveComponent* Prim) const
+{
+	if (!Prim)
+	{
+		return FVector::ZeroVector;
+	}
+	if (const IEnzzoMagicPropInterface* Prop = Cast<IEnzzoMagicPropInterface>(Prim->GetOwner()))
+	{
+		return Prop->GetMagicPropCenterWorld();
+	}
+	return Prim->Bounds.Origin;
+}
+
+FVector UEnzzoMagicComponent::GetPrimitiveHalfExtentsCm(const UPrimitiveComponent* Prim) const
+{
+	if (!Prim)
+	{
+		return FVector(50.0f);
+	}
+	if (const IEnzzoMagicPropInterface* Prop = Cast<IEnzzoMagicPropInterface>(Prim->GetOwner()))
+	{
+		return Prop->GetMagicPropHalfExtentsCm();
+	}
+	return Prim->Bounds.BoxExtent;
+}
+
+FString UEnzzoMagicComponent::GetPrimitiveLabel(const UPrimitiveComponent* Prim) const
+{
+	if (!Prim)
+	{
+		return FString();
+	}
+	if (const IEnzzoMagicPropInterface* Prop = Cast<IEnzzoMagicPropInterface>(Prim->GetOwner()))
+	{
+		return Prop->GetMagicPropLabel();
+	}
+	return Prim->GetOwner() ? Prim->GetOwner()->GetName() : Prim->GetName();
+}
+
+void UEnzzoMagicComponent::GrabPrimitive(UPrimitiveComponent* Prim)
+{
+	if (!IsComponentLiftable(Prim))
+	{
+		return;
+	}
+	HeldPrimitive = Prim;
+	const FVector Center = GetPrimitiveCenterWorld(Prim);
+	const float MinHoldCm = FEnzzoMagicLabConfig::GravityHoldMinM * FEnzzoMagicLabConfig::MetersToCm;
+	const float MaxHoldCm = FEnzzoMagicLabConfig::GravityHoldMaxM * FEnzzoMagicLabConfig::MetersToCm;
+	HoldDistanceCm = FMath::Clamp(FVector::Dist(Center, AimOrigin), MinHoldCm, MaxHoldCm);
+
+	Prim->SetEnableGravity(false);
+	Prim->WakeRigidBody();
+	SetState(EEnzzoCastState::Casting);
+
+	if (GravityVfx && GetWorld())
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), GravityVfx, Center);
+	}
+}
+
+void UEnzzoMagicComponent::ReleaseHeldPrimitive(bool bThrow)
+{
+	UPrimitiveComponent* Held = HeldPrimitive.Get();
+	HeldPrimitive.Reset();
+	if (!Held || !Held->IsSimulatingPhysics())
+	{
+		return;
+	}
+
+	Held->SetEnableGravity(true);
+	Held->WakeRigidBody();
+
+	if (bThrow)
+	{
+		const FVector Center = GetPrimitiveCenterWorld(Held);
+		FVector Dir = AimPoint - Center;
+		if (Dir.SizeSquared() < 2500.0f) // < 0.25 m^2
+		{
+			Dir = AimDir;
+		}
+		Dir.Normalize();
+
+		const float ThrowSpeedCm = FEnzzoMagicLabConfig::GravityThrowSpeedMps * FEnzzoMagicLabConfig::MetersToCm;
+		const float UpBiasCm = FEnzzoMagicLabConfig::GravityThrowUpwardBiasMps * FEnzzoMagicLabConfig::MetersToCm;
+		FVector ThrowVel = Dir * ThrowSpeedCm;
+		ThrowVel.Z += UpBiasCm;
+		Held->SetPhysicsLinearVelocity(ThrowVel, false);
+	}
+}
+
+void UEnzzoMagicComponent::TickTelekinesis(float DeltaTime)
+{
+	UPrimitiveComponent* Held = HeldPrimitive.Get();
+	AActor* OwnerActor = GetOwner();
+	if (!Held || !OwnerActor)
+	{
+		HeldPrimitive.Reset();
+		return;
+	}
+	if (!Held->IsSimulatingPhysics())
+	{
+		HeldPrimitive.Reset();
+		return;
+	}
+
+	const FVector Center = GetPrimitiveCenterWorld(Held);
+	const float MaxRangeCm = FEnzzoMagicLabConfig::GravityRangeM * FEnzzoMagicLabConfig::MetersToCm * FEnzzoMagicLabConfig::GravityBreakRangeMultiplier;
+	if (FVector::Dist(Center, OwnerActor->GetActorLocation()) > MaxRangeCm)
+	{
+		ReleaseHeldPrimitive(false);
+		return;
+	}
+
+	FVector Target = AimOrigin + AimDir * HoldDistanceCm;
+	const FVector Half = GetPrimitiveHalfExtentsCm(Held);
+
+	// Terrain-aware floor clamp (replaces flat y=0 clamp from Magic Lab arena for Eden's 32km terrain).
+	float FloorZ = OwnerActor->GetActorLocation().Z - 90.0f;
+	if (UWorld* World = GetWorld())
+	{
+		FHitResult GroundHit;
+		FCollisionQueryParams GroundParams(SCENE_QUERY_STAT(EnzzoTelekinesisFloor), false, OwnerActor);
+		if (Held->GetOwner())
+		{
+			GroundParams.AddIgnoredActor(Held->GetOwner());
+		}
+		if (World->LineTraceSingleByChannel(GroundHit, Target + FVector(0, 0, 500.0f), Target - FVector(0, 0, 2000.0f), ECC_Visibility, GroundParams))
+		{
+			FloorZ = GroundHit.ImpactPoint.Z;
+		}
+	}
+	Target.Z = FMath::Max(Target.Z, FloorZ + Half.Z * 0.6f + 70.0f);
+
+	FVector Vel = (Target - Center) * FEnzzoMagicLabConfig::GravityPullGain;
+	const float MaxSpeedCm = FEnzzoMagicLabConfig::GravityMaxSpeedMps * FEnzzoMagicLabConfig::MetersToCm;
+	if (Vel.SizeSquared() > MaxSpeedCm * MaxSpeedCm)
+	{
+		Vel = Vel.GetSafeNormal() * MaxSpeedCm;
+	}
+	Held->SetPhysicsLinearVelocity(Vel, false);
+
+	const float Damp = FMath::Exp(-FEnzzoMagicLabConfig::GravityAngularDampingRate * DeltaTime);
+	const FVector AngVel = Held->GetPhysicsAngularVelocityInRadians();
+	Held->SetPhysicsAngularVelocityInRadians(AngVel * Damp, false);
+}
+
+bool UEnzzoMagicComponent::LaunchLabProjectile(EEnzzoMagicLabSpell Kind, const FEnzzoBlastParams& Params, float LifeSec)
+{
+	UWorld* World = GetWorld();
+	AActor* OwnerActor = GetOwner();
+	if (!World || !OwnerActor)
+	{
+		return false;
+	}
+
+	const FVector Start = GetCastOriginWorld();
+	FVector Dir = AimPoint - Start;
+	// Close-target fallback matching spells.ts line 386
+	if (Dir.SizeSquared() < 25000.0f || FVector::DotProduct(Dir, AimDir) <= 0.0f)
+	{
+		Dir = AimDir;
+	}
+	Dir.Normalize();
+
+	const FTransform SpawnTransform(Dir.Rotation(), Start);
+	AEnzzoMagicProjectile* Proj = World->SpawnActorDeferred<AEnzzoMagicProjectile>(
+		AEnzzoMagicProjectile::StaticClass(),
+		SpawnTransform,
+		OwnerActor,
+		Cast<APawn>(OwnerActor),
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+
+	if (!Proj)
+	{
+		return false;
+	}
+
+	UNiagaraSystem* Trail = (Spells.Num() > 0 && Kind == EEnzzoMagicLabSpell::Firebolt)
+		? Spells[0].Trail.Get()
+		: (Spells.Num() > 1 ? Spells[1].Trail.Get() : nullptr);
+	UNiagaraSystem* Impact = (Spells.Num() > 0 && Kind == EEnzzoMagicLabSpell::Firebolt)
+		? Spells[0].Impact.Get()
+		: (Spells.Num() > 2 ? Spells[2].Impact.Get() : nullptr);
+
+	Proj->ConfigureLabProjectile(Kind, Params, LifeSec, Trail, Impact);
+	UGameplayStatics::FinishSpawningActor(Proj, SpawnTransform);
+	return true;
+}
+
+// ---- Lightweight Visual Helpers (Charge Orb, Highlight Box, 12-point Tether) ----
+
+void UEnzzoMagicComponent::EnsureVisualHelpers()
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor || !OwnerActor->GetRootComponent())
+	{
+		return;
+	}
+
+	UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+
+	auto MakeVisual = [OwnerActor](const TCHAR* Name, UStaticMesh* Mesh, const FLinearColor& Color) -> UStaticMeshComponent*
+	{
+		UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(OwnerActor, Name);
+		Comp->SetStaticMesh(Mesh);
+		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Comp->SetCastShadow(false);
+		Comp->SetReceivesDecals(false);
+		Comp->SetVisibility(false);
+		Comp->RegisterComponent();
+		if (UMaterialInstanceDynamic* Mat = Comp->CreateAndSetMaterialInstanceDynamic(0))
+		{
+			Mat->SetVectorParameterValue(TEXT("BaseColor"), Color);
+			Mat->SetVectorParameterValue(TEXT("Color"), Color);
+			Mat->SetVectorParameterValue(TEXT("EmissiveColor"), Color * 3.0f);
+		}
+		return Comp;
+	};
+
+	if (!ChargeOrbMesh && SphereMesh)
+	{
+		ChargeOrbMesh = MakeVisual(TEXT("EnzzoChargeOrb"), SphereMesh, FLinearColor(0.71f, 0.55f, 1.0f, 1.0f));
+	}
+	if (!HighlightBoxMesh && CubeMesh)
+	{
+		HighlightBoxMesh = MakeVisual(TEXT("EnzzoTelekinesisHighlight"), CubeMesh, FLinearColor(0.37f, 0.89f, 1.0f, 0.35f));
+	}
+	if (TetherNodes.Num() == 0 && SphereMesh)
+	{
+		TetherNodes.Reserve(FEnzzoMagicLabConfig::TetherPoints);
+		for (int32 i = 0; i < FEnzzoMagicLabConfig::TetherPoints; ++i)
+		{
+			const FString NodeName = FString::Printf(TEXT("EnzzoTetherNode_%d"), i);
+			UStaticMeshComponent* Node = MakeVisual(*NodeName, SphereMesh, FLinearColor(0.37f, 0.89f, 1.0f, 1.0f));
+			Node->SetWorldScale3D(FVector(0.14f));
+			TetherNodes.Add(Node);
+		}
+	}
+}
+
+void UEnzzoMagicComponent::HideVisualHelpers()
+{
+	if (ChargeOrbMesh) { ChargeOrbMesh->SetVisibility(false); }
+	if (HighlightBoxMesh) { HighlightBoxMesh->SetVisibility(false); }
+	for (UStaticMeshComponent* Node : TetherNodes)
+	{
+		if (Node) { Node->SetVisibility(false); }
+	}
+}
+
+void UEnzzoMagicComponent::UpdateVisualHelpers(float DeltaTime)
+{
+	const FVector Tip = GetCastOriginWorld();
+	UPrimitiveComponent* Held = HeldPrimitive.Get();
+	UPrimitiveComponent* Marked = Held ? Held : CandidatePrimitive.Get();
+
+	// Target highlight box (matching spells.ts lines 452-460)
+	if (HighlightBoxMesh)
+	{
+		HighlightBoxMesh->SetVisibility(Marked != nullptr);
+		if (Marked)
+		{
+			const float Pulse = Held ? (1.12f + FMath::Sin(VisualTime * 9.0f) * 0.04f) : 1.08f;
+			const FVector Half = GetPrimitiveHalfExtentsCm(Marked);
+			HighlightBoxMesh->SetWorldLocationAndRotation(GetPrimitiveCenterWorld(Marked), Marked->GetComponentQuat());
+			// BasicShapes/Cube is 100cm across (half-extent 50cm)
+			HighlightBoxMesh->SetWorldScale3D((Half / 50.0f) * Pulse);
+		}
+	}
+
+	// 12-point wobbly energy tether from cast origin to held prop (spells.ts lines 463-477)
+	for (int32 i = 0; i < TetherNodes.Num(); ++i)
+	{
+		UStaticMeshComponent* Node = TetherNodes[i];
+		if (!Node) { continue; }
+		Node->SetVisibility(Held != nullptr);
+		if (Held)
+		{
+			const FVector End = GetPrimitiveCenterWorld(Held);
+			const float T = static_cast<float>(i) / static_cast<float>(FMath::Max(1, TetherNodes.Num() - 1));
+			const float WobbleCm = FMath::Sin(T * PI) * 22.0f;
+			const FVector Pos(
+				FMath::Lerp(Tip.X, End.X, T) + FMath::Sin(VisualTime * 11.0f + T * 9.0f) * WobbleCm,
+				FMath::Lerp(Tip.Y, End.Y, T) + FMath::Sin(VisualTime * 9.0f + T * 12.0f) * WobbleCm,
+				FMath::Lerp(Tip.Z, End.Z, T) + FMath::Cos(VisualTime * 13.0f + T * 7.0f) * WobbleCm);
+			Node->SetWorldLocation(Pos);
+		}
+	}
+
+	// Growing charge orb at cast origin while charging blast (spells.ts lines 480-487)
+	if (ChargeOrbMesh)
+	{
+		ChargeOrbMesh->SetVisibility(bCharging);
+		if (bCharging)
+		{
+			const float Level = FEnzzoMagicRules::ChargeLevel(ChargeSeconds);
+			const float RadiusCm = (0.12f + Level * 0.45f + FMath::Sin(VisualTime * 20.0f) * 0.02f) * 100.0f;
+			ChargeOrbMesh->SetWorldLocation(Tip);
+			ChargeOrbMesh->SetWorldScale3D(FVector(RadiusCm / 50.0f));
+			ChargeOrbMesh->AddLocalRotation(FRotator(0.0f, 180.0f * DeltaTime, 0.0f));
+		}
+	}
+}
+
+// ---- HUD State ----
+
+FEnzzoMagicHudState UEnzzoMagicComponent::GetMagicHudState() const
+{
+	FEnzzoMagicHudState Out;
+	Out.bMagicStanceActive = bMagicStanceActive;
+	Out.SelectedSpell = SelectedLabSpell;
+
+	if (HeldPrimitive.IsValid() || bSeeking)
+	{
+		Out.bHasActiveSpell = true;
+		Out.ActiveSpell = EEnzzoMagicLabSpell::Gravity;
+	}
+	else if (bCharging)
+	{
+		Out.bHasActiveSpell = true;
+		Out.ActiveSpell = EEnzzoMagicLabSpell::ChargedBlast;
+	}
+	else if (Cooldowns[0] > 0.0f)
+	{
+		Out.bHasActiveSpell = true;
+		Out.ActiveSpell = EEnzzoMagicLabSpell::Firebolt;
+	}
+
+	Out.CooldownFractions = {
+		FEnzzoMagicRules::CooldownFraction(Cooldowns[0], FEnzzoMagicLabConfig::FireboltCooldown),
+		FEnzzoMagicRules::CooldownFraction(Cooldowns[1], FEnzzoMagicLabConfig::GravityCooldown),
+		FEnzzoMagicRules::CooldownFraction(Cooldowns[2], FEnzzoMagicLabConfig::ChargedBlastCooldown)
+	};
+
+	Out.bCharging = bCharging;
+	Out.ChargeLevel = bCharging ? FEnzzoMagicRules::ChargeLevel(ChargeSeconds) : 0.0f;
+	Out.bSeeking = bSeeking;
+	Out.HoldingLabel = HeldPrimitive.IsValid() ? GetPrimitiveLabel(HeldPrimitive.Get()) : FString();
+	Out.TargetLabel = CandidatePrimitive.IsValid() ? GetPrimitiveLabel(CandidatePrimitive.Get()) : FString();
+	Out.LabCastState = LabCastSnapshot.Name;
+	Out.LastRecognizedComboId = LastRecognizedComboId;
+	if (const UWorld* World = GetWorld())
+	{
+		Out.RuneProgress = RuneRecognizer.GetProgress(World->GetTimeSeconds());
+	}
+	Out.BrokenPropCount = BrokenPropCount;
+	Out.DummyDamageTotal = DummyDamageTotal;
+	return Out;
+}

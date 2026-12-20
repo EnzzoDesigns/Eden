@@ -1,24 +1,224 @@
 #pragma once
+
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
-#include "EnzzoMagicTypes.h"
 #include "InputActionValue.h"
+#include "Magic/EnzzoMagicTypes.h"
+#include "Magic/EnzzoMagicRules.h"
+#include "Magic/EnzzoRuneRecognizer.h"
 #include "EnzzoMagicComponent.generated.h"
-class UInputAction; class UInputMappingContext; class UEnhancedInputComponent; class UEnhancedInputLocalPlayerSubsystem; class UNiagaraSystem; class AEnzzoGrimoireActor;
-UCLASS(ClassGroup=(Magic), meta=(BlueprintSpawnableComponent))
+
+class UInputAction;
+class UInputMappingContext;
+class UEnhancedInputComponent;
+class UEnhancedInputLocalPlayerSubsystem;
+class UNiagaraSystem;
+class UPrimitiveComponent;
+class UStaticMeshComponent;
+class AEnzzoGrimoireActor;
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnEnzzoMagicStanceChanged, bool /*bIsActive*/);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnEnzzoRuneComboTriggered, const FEnzzoRuneCombo& /*Combo*/);
+
+UCLASS(ClassGroup = (Magic), meta = (BlueprintSpawnableComponent))
 class EDENTHREADANDASH_API UEnzzoMagicComponent : public UActorComponent
 {
- GENERATED_BODY()
-public: UEnzzoMagicComponent();
- void BindMagicInput(UEnhancedInputComponent* Input); void AddMagicMappingContext(UEnhancedInputLocalPlayerSubsystem* Subsystem);
- void ToggleGrimoire(); void CycleSpell(); void BeginCast(); void ReleaseCast(); void InterruptCast(); void AddRune(EEnzzoRune Rune);
- UFUNCTION(BlueprintPure,Category="Magic") EEnzzoCastState GetCastState()const{return CastState;}
- UFUNCTION(BlueprintPure,Category="Magic") EEnzzoElement GetSelectedSpell()const{return SelectedElement;}
- UPROPERTY(EditDefaultsOnly,BlueprintReadOnly,Category="Magic") TArray<FEnzzoSpellDefinition> Spells;
-protected: virtual void BeginPlay()override; virtual void EndPlay(const EEndPlayReason::Type R)override;
-private: void RegisterDefaults(); void SpawnSpell(float Charge); FVector TargetPoint(FVector& Direction)const; void SetState(EEnzzoCastState S);
- UPROPERTY() TObjectPtr<UInputMappingContext> MagicContext; UPROPERTY() TObjectPtr<UInputAction> GrimoireAction; UPROPERTY() TObjectPtr<UInputAction> CycleAction; UPROPERTY() TObjectPtr<UInputAction> CastAction; UPROPERTY() TObjectPtr<UInputAction> EmberAction; UPROPERTY() TObjectPtr<UInputAction> TideAction; UPROPERTY() TObjectPtr<UInputAction> VoidAction; UPROPERTY() TObjectPtr<AEnzzoGrimoireActor> Grimoire;
- UPROPERTY() TObjectPtr<UNiagaraSystem> GatherVfx; UPROPERTY() TObjectPtr<UNiagaraSystem> CircleVfx; UPROPERTY() TObjectPtr<UNiagaraSystem> RuneVfx; UPROPERTY() TObjectPtr<UNiagaraSystem> GravityVfx;
- EEnzzoElement SelectedElement=EEnzzoElement::Fire; EEnzzoCastState CastState=EEnzzoCastState::Idle; TArray<EEnzzoRune> Runes; float ChargeSeconds=0.f; bool bGrimoireOpen=false; TMap<EEnzzoElement,float> CooldownEnds; FTimerHandle ChargeTimer; FTimerHandle StateTimer;
- void OnGrimoire(const FInputActionValue&); void OnCycle(const FInputActionValue&); void OnCastStarted(const FInputActionValue&); void OnCastReleased(const FInputActionValue&); void OnEmber(const FInputActionValue&); void OnTide(const FInputActionValue&); void OnVoid(const FInputActionValue&);
+	GENERATED_BODY()
+
+public:
+	UEnzzoMagicComponent();
+
+	// ---- Input & lifecycle ----
+	void BindMagicInput(UEnhancedInputComponent* Input);
+	void AddMagicMappingContext(UEnhancedInputLocalPlayerSubsystem* Subsystem);
+
+	// ---- Magic Stance / Grimoire Mode ----
+	UFUNCTION(BlueprintCallable, Category = "MagicLab")
+	void SetMagicStanceActive(bool bActive);
+
+	UFUNCTION(BlueprintCallable, Category = "MagicLab")
+	void ToggleMagicStance();
+
+	UFUNCTION(BlueprintPure, Category = "MagicLab")
+	bool IsMagicStanceActive() const { return bMagicStanceActive; }
+
+	// ---- Legacy & Grimoire API (preserved for compatibility) ----
+	UFUNCTION(BlueprintCallable, Category = "Magic")
+	void ToggleGrimoire();
+
+	UFUNCTION(BlueprintCallable, Category = "Magic")
+	void CycleSpell();
+
+	UFUNCTION(BlueprintCallable, Category = "Magic")
+	void BeginCast();
+
+	UFUNCTION(BlueprintCallable, Category = "Magic")
+	void ReleaseCast();
+
+	UFUNCTION(BlueprintCallable, Category = "Magic")
+	void InterruptCast();
+
+	UFUNCTION(BlueprintCallable, Category = "Magic")
+	void AddRune(EEnzzoRune Rune);
+
+	// ---- Core Enzzo Magic Lab Spells ----
+	UFUNCTION(BlueprintCallable, Category = "MagicLab")
+	void SelectLabSpell(EEnzzoMagicLabSpell Spell);
+
+	UFUNCTION(BlueprintCallable, Category = "MagicLab")
+	bool FireFirebolt();
+
+	UFUNCTION(BlueprintCallable, Category = "MagicLab")
+	void BeginGravity();
+
+	UFUNCTION(BlueprintCallable, Category = "MagicLab")
+	void EndGravity();
+
+	UFUNCTION(BlueprintCallable, Category = "MagicLab")
+	void BeginCharge();
+
+	UFUNCTION(BlueprintCallable, Category = "MagicLab")
+	void EndCharge();
+
+	UFUNCTION(BlueprintCallable, Category = "MagicLab")
+	void CancelActiveCast();
+
+	// ---- Enzzo Magic Lab Rune Recognizer (Vael / Orun) ----
+	UFUNCTION(BlueprintCallable, Category = "MagicLab|Runes")
+	void PressLabRune(EEnzzoRuneKey RuneKey);
+
+	UFUNCTION(BlueprintCallable, Category = "MagicLab|Runes")
+	void ReleaseLabRune(EEnzzoRuneKey RuneKey);
+
+	// ---- State Queries & HUD ----
+	UFUNCTION(BlueprintPure, Category = "Magic")
+	EEnzzoCastState GetCastState() const { return CastState; }
+
+	UFUNCTION(BlueprintPure, Category = "Magic")
+	EEnzzoElement GetSelectedSpell() const { return SelectedElement; }
+
+	UFUNCTION(BlueprintPure, Category = "MagicLab")
+	EEnzzoMagicLabSpell GetSelectedLabSpell() const { return SelectedLabSpell; }
+
+	UFUNCTION(BlueprintPure, Category = "MagicLab")
+	FEnzzoMagicHudState GetMagicHudState() const;
+
+	UFUNCTION(BlueprintPure, Category = "MagicLab")
+	bool IsHoldingProp() const { return HeldPrimitive.IsValid(); }
+
+	UFUNCTION(BlueprintPure, Category = "MagicLab")
+	bool IsChargingBlast() const { return bCharging; }
+
+	/** Incremented by destructible props (Phase 2) for HUD counters. */
+	void NotifyPropBroken() { ++BrokenPropCount; }
+	void NotifyDummyDamage(int32 Points) { DummyDamageTotal += FMath::Max(0, Points); }
+	void ResetArenaCounters() { BrokenPropCount = 0; DummyDamageTotal = 0; }
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Magic")
+	TArray<FEnzzoSpellDefinition> Spells;
+
+	/** Optional stamina costs per Magic Lab spell (0 keeps sandbox feel; >0 integrates with Eden stamina). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Balance", meta = (ClampMin = "0"))
+	float FireboltStaminaCost = 8.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Balance", meta = (ClampMin = "0"))
+	float ChargedBlastStaminaCost = 18.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Balance", meta = (ClampMin = "0"))
+	float GravityThrowStaminaCost = 10.0f;
+
+	FOnEnzzoMagicStanceChanged OnMagicStanceChanged;
+	FOnEnzzoRuneComboTriggered OnRuneComboTriggered;
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+private:
+	void RegisterDefaults();
+	void UpdateTickState();
+	void EnsureVisualHelpers();
+	void HideVisualHelpers();
+	void UpdateVisualHelpers(float DeltaTime);
+
+	// Aiming & telekinesis helpers
+	FVector GetCastOriginWorld() const;
+	void UpdateAim();
+	UPrimitiveComponent* FindNearestLiftableToAim(float MaxAlongCm) const;
+	bool IsComponentLiftable(const UPrimitiveComponent* Prim) const;
+	FVector GetPrimitiveCenterWorld(const UPrimitiveComponent* Prim) const;
+	FVector GetPrimitiveHalfExtentsCm(const UPrimitiveComponent* Prim) const;
+	FString GetPrimitiveLabel(const UPrimitiveComponent* Prim) const;
+	void GrabPrimitive(UPrimitiveComponent* Prim);
+	void ReleaseHeldPrimitive(bool bThrow);
+	void TickTelekinesis(float DeltaTime);
+
+	bool LaunchLabProjectile(EEnzzoMagicLabSpell Kind, const FEnzzoBlastParams& Params, float LifeSec);
+	void SetState(EEnzzoCastState NewState);
+	void SyncElementFromLabSpell();
+
+	// Input handlers
+	void OnGrimoire(const FInputActionValue& Value);
+	void OnCycle(const FInputActionValue& Value);
+	void OnCastStarted(const FInputActionValue& Value);
+	void OnCastReleased(const FInputActionValue& Value);
+	void OnEmberStarted(const FInputActionValue& Value);
+	void OnEmberReleased(const FInputActionValue& Value);
+	void OnTideStarted(const FInputActionValue& Value);
+	void OnTideReleased(const FInputActionValue& Value);
+	void OnVoidStarted(const FInputActionValue& Value);
+
+	// Input assets
+	UPROPERTY() TObjectPtr<UInputMappingContext> MagicContext;
+	UPROPERTY() TObjectPtr<UInputAction> GrimoireAction;
+	UPROPERTY() TObjectPtr<UInputAction> CycleAction;
+	UPROPERTY() TObjectPtr<UInputAction> CastAction;
+	UPROPERTY() TObjectPtr<UInputAction> EmberAction;
+	UPROPERTY() TObjectPtr<UInputAction> TideAction;
+	UPROPERTY() TObjectPtr<UInputAction> VoidAction;
+
+	// Actors & VFX
+	UPROPERTY() TObjectPtr<AEnzzoGrimoireActor> Grimoire;
+	UPROPERTY() TObjectPtr<UNiagaraSystem> GatherVfx;
+	UPROPERTY() TObjectPtr<UNiagaraSystem> CircleVfx;
+	UPROPERTY() TObjectPtr<UNiagaraSystem> RuneVfx;
+	UPROPERTY() TObjectPtr<UNiagaraSystem> GravityVfx;
+
+	// Lightweight pooled visual helpers (Charge Orb, Highlight Box, 12-segment Tether)
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ChargeOrbMesh;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> HighlightBoxMesh;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> TetherNodes;
+
+	// Core Magic Lab state
+	bool bMagicStanceActive = false;
+	bool bGrimoireOpen = false;
+	EEnzzoMagicLabSpell SelectedLabSpell = EEnzzoMagicLabSpell::Firebolt;
+	EEnzzoElement SelectedElement = EEnzzoElement::Fire;
+	EEnzzoCastState CastState = EEnzzoCastState::Idle;
+
+	float Cooldowns[3] = { 0.0f, 0.0f, 0.0f };
+	bool bCharging = false;
+	float ChargeSeconds = 0.0f;
+	bool bSeeking = false;
+	float HoldDistanceCm = 500.0f;
+	float VisualTime = 0.0f;
+	float KickTimer = 0.0f;
+
+	FVector AimOrigin = FVector::ZeroVector;
+	FVector AimDir = FVector::ForwardVector;
+	FVector AimPoint = FVector::ZeroVector;
+
+	TWeakObjectPtr<UPrimitiveComponent> HeldPrimitive;
+	TWeakObjectPtr<UPrimitiveComponent> CandidatePrimitive;
+
+	// Rune recognizer & cast FSM (smallmagic/combo.js)
+	FEnzzoRuneRecognizer RuneRecognizer;
+	FEnzzoCastStateSnapshot LabCastSnapshot;
+	FName LastRecognizedComboId;
+	TArray<EEnzzoRune> LegacyRunes;
+
+	// Arena / HUD counters
+	int32 BrokenPropCount = 0;
+	int32 DummyDamageTotal = 0;
 };
