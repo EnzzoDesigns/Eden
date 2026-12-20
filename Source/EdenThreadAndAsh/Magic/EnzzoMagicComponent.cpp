@@ -431,8 +431,11 @@ void UEnzzoMagicComponent::CancelActiveCast()
 	{
 		ExplosionSigilMesh->SetVisibility(false);
 	}
-	if (ActiveChannelCircleFront) { ActiveChannelCircleFront->SetVisibility(false); }
-	if (ActiveChannelCircleBack)  { ActiveChannelCircleBack->SetVisibility(false); }
+	if (ActiveChannelCircleFront)     { ActiveChannelCircleFront->SetVisibility(false); }
+	if (ActiveChannelCircleBack)      { ActiveChannelCircleBack->SetVisibility(false); }
+	if (ActiveChannelCircleLeftFront) { ActiveChannelCircleLeftFront->SetVisibility(false); }
+	if (ActiveChannelCircleLeftBack)  { ActiveChannelCircleLeftBack->SetVisibility(false); }
+	FireboltHandCircleTimer = 0.0f;
 	SetState(EEnzzoCastState::Idle);
 	UpdateTickState();
 }
@@ -466,12 +469,36 @@ float UEnzzoMagicComponent::GetActiveChannelMPDrainPerSec() const
 
 FLinearColor UEnzzoMagicComponent::GetChannelCircleColor() const
 {
-	if (bChargingExplosion)          { return FLinearColor(8.5f, 2.5f, 1.2f, 1.0f); } // Crimson-gold
-	if (ActiveSingularity.IsValid()) { return FLinearColor(5.5f, 1.5f, 9.5f, 1.0f); } // Deep violet
-	if (bPouringFrost)               { return FLinearColor(1.4f, 5.5f, 9.0f, 1.0f); } // Icy cyan
+	if (FireboltHandCircleTimer > 0.0f && !IsChannelingSpell()) { return FLinearColor(9.2f, 3.8f, 0.55f, 1.0f); } // Blazing Doctor Strange golden-orange
+	if (ActiveSingularity.IsValid()) { return FLinearColor(5.8f, 1.5f, 9.8f, 1.0f); } // Deep violet
+	if (bPouringFrost)               { return FLinearColor(1.4f, 5.5f, 9.2f, 1.0f); } // Icy cyan
 	if (bChannelingWind)             { return FLinearColor(2.2f, 7.2f, 4.8f, 1.0f); } // Emerald-white
-	if (bCharging)                   { return FLinearColor(7.5f, 4.5f, 9.5f, 1.0f); } // Arcane violet-gold
+	if (bCharging)                   { return FLinearColor(8.2f, 4.2f, 9.5f, 1.0f); } // Arcane violet-gold
 	return FLinearColor(2.0f, 6.2f, 8.8f, 1.0f); // Telekinesis cyan
+}
+
+FVector UEnzzoMagicComponent::ResolveHandWorldPos(bool bRightHand) const
+{
+	if (const ACharacter* Char = Cast<ACharacter>(GetOwner()))
+	{
+		if (const USkeletalMeshComponent* Mesh = Char->GetMesh())
+		{
+			static const FName RightNames[3] = { TEXT("hand_r"), TEXT("RightHand"), TEXT("mixamorig:RightHand") };
+			static const FName LeftNames[3]  = { TEXT("hand_l"), TEXT("LeftHand"),  TEXT("mixamorig:LeftHand") };
+			const FName* Names = bRightHand ? RightNames : LeftNames;
+			for (int32 i = 0; i < 3; ++i)
+			{
+				if (Mesh->DoesSocketExist(Names[i]))
+				{
+					return Mesh->GetSocketLocation(Names[i]) + AimDir * 14.0f;
+				}
+			}
+		}
+		// Fallback to palm positions in front of left/right shoulders
+		const FVector RightVec = FVector::CrossProduct(FVector::UpVector, AimDir).GetSafeNormal();
+		return GetCastOriginWorld() + RightVec * (bRightHand ? 34.0f : -34.0f) + FVector(0.f, 0.f, -8.f);
+	}
+	return GetCastOriginWorld();
 }
 
 void UEnzzoMagicComponent::UpdateMP(float DeltaTime)
@@ -542,6 +569,8 @@ bool UEnzzoMagicComponent::FireFirebolt()
 
 	Cooldowns[0] = FEnzzoMagicLabConfig::FireboltCooldown;
 	KickTimer = 0.25f;
+	FireboltHandCircleTimer = 0.42f;
+	EnsureVisualHelpers();
 	SetState(EEnzzoCastState::Release);
 	UpdateTickState();
 	return true;
@@ -727,7 +756,7 @@ void UEnzzoMagicComponent::UpdateTickState()
 	{
 		if (Cooldowns[i] > 0.0f) { bHasCooldown = true; break; }
 	}
-	const bool bActive = bMagicStanceActive || IsChannelingSpell() || bHasCooldown || KickTimer > 0.0f || CurrentMP < MaxMP;
+	const bool bActive = bMagicStanceActive || IsChannelingSpell() || bHasCooldown || KickTimer > 0.0f || FireboltHandCircleTimer > 0.0f || CurrentMP < MaxMP;
 	SetComponentTickEnabled(bActive);
 }
 
@@ -736,6 +765,10 @@ void UEnzzoMagicComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	VisualTime += DeltaTime;
+	if (FireboltHandCircleTimer > 0.0f)
+	{
+		FireboltHandCircleTimer = FMath::Max(0.0f, FireboltHandCircleTimer - DeltaTime);
+	}
 	UpdateMP(DeltaTime);
 	for (int32 i = 0; i < FEnzzoMagicLabConfig::NumSpells; ++i)
 	{
@@ -1834,8 +1867,10 @@ void UEnzzoMagicComponent::EnsureVisualHelpers()
 				P->RegisterComponent();
 				return P;
 			};
-			ActiveChannelCircleFront = MakeChannelPlane(TEXT("EnzzoActiveChannelCircleFront"));
-			ActiveChannelCircleBack  = MakeChannelPlane(TEXT("EnzzoActiveChannelCircleBack"));
+			ActiveChannelCircleFront     = MakeChannelPlane(TEXT("EnzzoActiveChannelCircleFront"));
+			ActiveChannelCircleBack      = MakeChannelPlane(TEXT("EnzzoActiveChannelCircleBack"));
+			ActiveChannelCircleLeftFront = MakeChannelPlane(TEXT("EnzzoActiveChannelCircleLeftFront"));
+			ActiveChannelCircleLeftBack  = MakeChannelPlane(TEXT("EnzzoActiveChannelCircleLeftBack"));
 		}
 	}
 }
@@ -1845,8 +1880,10 @@ void UEnzzoMagicComponent::HideVisualHelpers()
 	if (ChargeOrbMesh) { ChargeOrbMesh->SetVisibility(false); }
 	if (HighlightBoxMesh) { HighlightBoxMesh->SetVisibility(false); }
 	if (ExplosionSigilMesh) { ExplosionSigilMesh->SetVisibility(false); }
-	if (ActiveChannelCircleFront) { ActiveChannelCircleFront->SetVisibility(false); }
-	if (ActiveChannelCircleBack)  { ActiveChannelCircleBack->SetVisibility(false); }
+	if (ActiveChannelCircleFront)     { ActiveChannelCircleFront->SetVisibility(false); }
+	if (ActiveChannelCircleBack)      { ActiveChannelCircleBack->SetVisibility(false); }
+	if (ActiveChannelCircleLeftFront) { ActiveChannelCircleLeftFront->SetVisibility(false); }
+	if (ActiveChannelCircleLeftBack)  { ActiveChannelCircleLeftBack->SetVisibility(false); }
 	for (UStaticMeshComponent* Node : TetherNodes)
 	{
 		if (Node) { Node->SetVisibility(false); }
@@ -1906,32 +1943,40 @@ void UEnzzoMagicComponent::UpdateVisualHelpers(float DeltaTime)
 		}
 	}
 
-	// Persistent large glowing runic circle IN FRONT of the Owl while holding ANY non-Firebolt spell (disappears on release or 0 MP)
-	const bool bShowChannelCircle = IsChannelingSpell();
-	if (ActiveChannelCircleFront && ActiveChannelCircleBack)
+	// Palm-mounted Doctor Strange / anime-style hand magic circles:
+	// - Explosion: NO hand circles (only the main 6-tier stacked sky circles at the target)
+	// - Firebolt: Right-hand golden-orange palm mandala flashes on cast (0.42s)
+	// - All other channeled spells (Wind, Frost, Gravity, ChargedBlast, Singularity): BOTH palms project counter-rotating circles while held!
+	const bool bNonExplosionChannel = IsChannelingSpell() && !bChargingExplosion;
+	const bool bShowRightHand = bNonExplosionChannel || (FireboltHandCircleTimer > 0.0f);
+	const bool bShowLeftHand  = bNonExplosionChannel;
+
+	auto UpdatePalmPair = [&](UStaticMeshComponent* Front, UStaticMeshComponent* Back, bool bVisible, bool bRightHand, float SpinDir)
 	{
-		ActiveChannelCircleFront->SetVisibility(bShowChannelCircle);
-		ActiveChannelCircleBack->SetVisibility(bShowChannelCircle);
-		if (bShowChannelCircle)
-		{
-			const FVector CirclePos = Tip + AimDir * 115.0f;
-			const FRotator FacingRot = FRotationMatrix::MakeFromZ(AimDir).Rotator();
-			const float SpinDeg = VisualTime * 95.0f;
-			const float Pulse = 2.85f + FMath::Sin(VisualTime * 7.0f) * 0.18f;
+		if (!Front || !Back) { return; }
+		Front->SetVisibility(bVisible);
+		Back->SetVisibility(bVisible);
+		if (!bVisible) { return; }
 
-			FQuat FrontQ = FacingRot.Quaternion() * FQuat(FVector::UpVector, FMath::DegreesToRadians(SpinDeg));
-			FQuat BackQ  = FrontQ * FQuat(FVector::ForwardVector, PI);
-			ActiveChannelCircleFront->SetWorldLocationAndRotation(CirclePos + AimDir * 0.5f, FrontQ);
-			ActiveChannelCircleBack->SetWorldLocationAndRotation(CirclePos - AimDir * 0.5f, BackQ);
-			ActiveChannelCircleFront->SetWorldScale3D(FVector(Pulse, Pulse, 1.0f));
-			ActiveChannelCircleBack->SetWorldScale3D(FVector(Pulse, Pulse, 1.0f));
+		const FVector PalmPos = ResolveHandWorldPos(bRightHand);
+		const FRotator FacingRot = FRotationMatrix::MakeFromZ(AimDir).Rotator();
+		const float SpinDeg = VisualTime * 125.0f * SpinDir;
+		const float Scale = 0.78f + FMath::Sin(VisualTime * 8.0f) * 0.05f;
 
-			if (ActiveChannelCircleMid)
-			{
-				ActiveChannelCircleMid->SetVectorParameterValue(TEXT("TintColorAndOpacity"), GetChannelCircleColor());
-			}
-		}
+		FQuat FrontQ = FacingRot.Quaternion() * FQuat(FVector::UpVector, FMath::DegreesToRadians(SpinDeg));
+		FQuat BackQ  = FrontQ * FQuat(FVector::ForwardVector, PI);
+		Front->SetWorldLocationAndRotation(PalmPos + AimDir * 0.5f, FrontQ);
+		Back->SetWorldLocationAndRotation(PalmPos - AimDir * 0.5f, BackQ);
+		Front->SetWorldScale3D(FVector(Scale, Scale, 1.0f));
+		Back->SetWorldScale3D(FVector(Scale, Scale, 1.0f));
+	};
+
+	if ((bShowRightHand || bShowLeftHand) && ActiveChannelCircleMid)
+	{
+		ActiveChannelCircleMid->SetVectorParameterValue(TEXT("TintColorAndOpacity"), GetChannelCircleColor());
 	}
+	UpdatePalmPair(ActiveChannelCircleFront, ActiveChannelCircleBack, bShowRightHand, true, 1.0f);
+	UpdatePalmPair(ActiveChannelCircleLeftFront, ActiveChannelCircleLeftBack, bShowLeftHand, false, -1.0f);
 
 	// Ground sigil uses Niagara NS_Enzzo_CastingCircle + NS_Enzzo_RuneOrbit (no opaque blockout sphere)
 	if (ExplosionSigilMesh)

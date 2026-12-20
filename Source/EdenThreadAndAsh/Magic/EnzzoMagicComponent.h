@@ -284,6 +284,7 @@ private:
 	float ChargeSeconds = 0.0f;
 	float MPRegenCooldown = 0.0f;
 	float WindPulseTimer = 0.0f;
+	float FireboltHandCircleTimer = 0.0f;
 	FVector ExplosionTargetPoint = FVector::ZeroVector;
 	bool bSeeking = false;
 	float HoldDistanceCm = 500.0f;
@@ -294,9 +295,12 @@ private:
 	void UpdateMP(float DeltaTime);
 	float GetActiveChannelMPDrainPerSec() const;
 	FLinearColor GetChannelCircleColor() const;
+	FVector ResolveHandWorldPos(bool bRightHand) const;
 
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ActiveChannelCircleFront;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ActiveChannelCircleBack;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ActiveChannelCircleLeftFront;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ActiveChannelCircleLeftBack;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> ActiveChannelCircleMid;
 
 	FVector AimOrigin = FVector::ZeroVector;

@@ -235,7 +235,7 @@ void AEdenMagicVfxActor::InitPreset(EEdenVfxPreset InPreset, const FVector& InDi
 			if (FireImpactVfx) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FireImpactVfx, Loc, Rot, FVector(1.8f)); }
 			if (FireTrailVfx)  { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FireTrailVfx, Loc, Rot, FVector(1.4f)); }
 		}
-		SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(0, 0, 12.f), FRotator::ZeroRotator, 1.6f, 3.2f, 95.f, FLinearColor(6.5f, 2.2f, 0.55f, 1.f));
+		// Fireball magic circle now appears on the caster's hand on cast, NOT at the impact point
 		SpawnTranslucentPlumes(FireSpriteMat, 3, 55.f, 0.7f, 1.8f, 160.f);
 		SpawnTranslucentPlumes(SmokeSpriteMat, 3, 75.f, 0.9f, 2.4f, 210.f);
 		break;
