@@ -241,4 +241,46 @@ bool FEdenPhase5DeerMasteryTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEdenWorldDestructionPermissionsTest, "Eden.Magic.WorldDestructionPermissions", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FEdenWorldDestructionPermissionsTest::RunTest(const FString& Parameters)
+{
+	// 1. Extended 8-material rules: Glass & Fabric
+	TestTrue(TEXT("Glass shatters easily under physical/explosion"), FEdenEnvMaterialRules::ResistanceMultiplier(EEdenEnvMaterial::Glass, EEdenDamageChannel::Explosion, false) >= 2.5f);
+	TestTrue(TEXT("Glass is fragile shatter"), FEdenEnvMaterialRules::IsFragileShatter(EEdenEnvMaterial::Glass));
+	TestTrue(TEXT("Fabric ignites"), FEdenEnvMaterialRules::CanIgnite(EEdenEnvMaterial::Fabric));
+	TestTrue(TEXT("Fabric reacts to wind"), FEdenEnvMaterialRules::ReactsToWind(EEdenEnvMaterial::Fabric));
+	TestEqual(TEXT("Glass cut tier 1"), FEdenEnvMaterialRules::RequiredCutTier(EEdenEnvMaterial::Glass), 1);
+	TestEqual(TEXT("Fabric cut tier 1"), FEdenEnvMaterialRules::RequiredCutTier(EEdenEnvMaterial::Fabric), 1);
+
+	// 2. Auto-classification from world static mesh / material names
+	TestEqual(TEXT("Classify window as Glass"), FEdenEnvMaterialRules::ClassifyMaterialFromName(TEXT("SM_House_WindowPane")), EEdenEnvMaterial::Glass);
+	TestEqual(TEXT("Classify banner as Fabric"), FEdenEnvMaterialRules::ClassifyMaterialFromName(TEXT("SM_Village_BannerCloth")), EEdenEnvMaterial::Fabric);
+	TestEqual(TEXT("Classify crate as Wood"), FEdenEnvMaterialRules::ClassifyMaterialFromName(TEXT("SM_Market_WoodCrate")), EEdenEnvMaterial::Wood);
+	TestEqual(TEXT("Classify gate as Metal"), FEdenEnvMaterialRules::ClassifyMaterialFromName(TEXT("SM_IronGate_01")), EEdenEnvMaterial::Metal);
+	TestEqual(TEXT("Classify bush as Foliage"), FEdenEnvMaterialRules::ClassifyMaterialFromName(TEXT("SM_Forest_Bush_02")), EEdenEnvMaterial::Foliage);
+	TestEqual(TEXT("Classify glacier as Ice"), FEdenEnvMaterialRules::ClassifyMaterialFromName(TEXT("M_Frost_SnowPeak")), EEdenEnvMaterial::Ice);
+
+	// 3. Regional policy + asset-level override precedence
+	TestEqual(TEXT("Inherit Protected"),
+		FEdenEnvMaterialRules::ResolveEffectivePolicy(EEdenDestructionPolicy::Protected, EEdenDestructionPolicyOverride::InheritFromRegion),
+		EEdenDestructionPolicy::Protected);
+	TestEqual(TEXT("Destructible barrel overrides Protected city"),
+		FEdenEnvMaterialRules::ResolveEffectivePolicy(EEdenDestructionPolicy::Protected, EEdenDestructionPolicyOverride::ForceFullDestruction),
+		EEdenDestructionPolicy::FullDestruction);
+	TestEqual(TEXT("Quest shrine overrides FullDestruction wilderness"),
+		FEdenEnvMaterialRules::ResolveEffectivePolicy(EEdenDestructionPolicy::FullDestruction, EEdenDestructionPolicyOverride::ForceProtected),
+		EEdenDestructionPolicy::Protected);
+
+	// 4. Region containment checks (sphere & box)
+	FEdenDestructionRegionDef City;
+	City.RegionId = TEXT("Riverheart_Village");
+	City.Center = FVector(4200.f, -1800.f, 0.f);
+	City.RadiusCm = 2400.f;
+	City.Policy = EEdenDestructionPolicy::Protected;
+	TestTrue(TEXT("Inside Riverheart"), City.ContainsPoint(FVector(4200.f, -1800.f, 100.f)));
+	TestFalse(TEXT("Outside Riverheart in Wilderness"), City.ContainsPoint(FVector(12000.f, 9000.f, 0.f)));
+
+	return true;
+}
+
 #endif

@@ -1,4 +1,5 @@
 #include "Environment/EdenDestructibleComponent.h"
+#include "Environment/EdenDestructionManagerSubsystem.h"
 #include "Magic/EnzzoMagicProp.h"
 #include "Magic/EnzzoMagicPropSubsystem.h"
 #include "Magic/EnzzoMagicRules.h"
@@ -74,7 +75,12 @@ void UEdenDestructibleComponent::Restore()
 		GetWorld()->GetTimerManager().ClearTimer(BurnTimer);
 		GetWorld()->GetTimerManager().ClearTimer(ThawTimer);
 	}
-	if (AActor* Owner = GetOwner())
+	if (UPrimitiveComponent* TargetPrim = TargetPrimitive.Get())
+	{
+		TargetPrim->SetVisibility(true, true);
+		TargetPrim->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	}
+	else if (AActor* Owner = GetOwner())
 	{
 		Owner->SetActorHiddenInGame(false);
 		Owner->SetActorEnableCollision(true);
@@ -82,8 +88,42 @@ void UEdenDestructibleComponent::Restore()
 	UpdateSurfaceVisuals();
 }
 
+void UEdenDestructibleComponent::AddStructuralSupport(UEdenDestructibleComponent* SupportComp)
+{
+	if (!SupportComp || SupportComp == this) { return; }
+	SupportingComponents.AddUnique(SupportComp);
+	SupportComp->DependentComponents.AddUnique(this);
+}
+
+void UEdenDestructibleComponent::NotifySupportDestroyed(const FEdenEnvDamageEvent& CauseEvent)
+{
+	if (bDestroyed) { return; }
+	int32 AliveSupports = 0;
+	for (const TWeakObjectPtr<UEdenDestructibleComponent>& S : SupportingComponents)
+	{
+		if (S.IsValid() && !S->IsDestroyed())
+		{
+			++AliveSupports;
+		}
+	}
+	// Collapse when fewer than 50% (or zero) structural supports remain
+	const int32 Threshold = FMath::Max(1, SupportingComponents.Num() / 2);
+	if (AliveSupports < Threshold)
+	{
+		FEdenEnvDamageEvent CollapseEvent = CauseEvent;
+		CollapseEvent.Channel = EEdenDamageChannel::Gravity;
+		CollapseEvent.RawAmount = FMath::Max(MaxHp * 5.0f, 50.0f);
+		CollapseEvent.ImpulseCm = FMath::Max(CauseEvent.ImpulseCm, 450.0f);
+		ApplyEnvironmentalDamage(CollapseEvent);
+	}
+}
+
 UPrimitiveComponent* UEdenDestructibleComponent::ResolvePrimitive() const
 {
+	if (UPrimitiveComponent* Explicit = TargetPrimitive.Get())
+	{
+		return Explicit;
+	}
 	return GetOwner() ? Cast<UPrimitiveComponent>(GetOwner()->GetRootComponent()) : nullptr;
 }
 
@@ -93,6 +133,42 @@ FEdenEnvDamageResult UEdenDestructibleComponent::ApplyEnvironmentalDamage(const 
 	Res.RemainingHp = CurrentHp;
 	if (bDestroyed || Event.RawAmount <= 0.0f)
 	{
+		return Res;
+	}
+
+	// Enforce central regional destruction permissions + asset-level override
+	EEdenDestructionPolicy EffectivePolicy = EEdenDestructionPolicy::FullDestruction;
+	FName ResolvedRegionId = RegionId;
+	EEdenDestructionResetPolicy ResolvedReset = ResetPolicy;
+	float ResolvedResetDelay = 90.0f;
+	if (UWorld* World = GetWorld())
+	{
+		if (UEdenDestructionManagerSubsystem* Mgr = World->GetSubsystem<UEdenDestructionManagerSubsystem>())
+		{
+			const FVector QueryLoc = ResolvePrimitive() ? ResolvePrimitive()->GetComponentLocation()
+				: (GetOwner() ? GetOwner()->GetActorLocation() : Event.Origin);
+			EEdenDestructionPolicy RegionPolicy;
+			Mgr->QueryRegionContext(QueryLoc, ResolvedRegionId, RegionPolicy, ResolvedReset, ResolvedResetDelay);
+			if (RegionId != NAME_None) { ResolvedRegionId = RegionId; }
+			EffectivePolicy = FEdenEnvMaterialRules::ResolveEffectivePolicy(RegionPolicy, PolicyOverride);
+		}
+	}
+
+	if (EffectivePolicy == EEdenDestructionPolicy::Protected || EffectivePolicy == EEdenDestructionPolicy::CosmeticOnly)
+	{
+		// Cosmetic-only reaction in protected cities/villages: VFX plays, structure stays intact
+		if (UWorld* World = GetWorld())
+		{
+			const FVector HitLoc = ResolvePrimitive() ? ResolvePrimitive()->GetComponentLocation() : Event.Origin;
+			if (Event.Channel == EEdenDamageChannel::Fire && FireImpactVfx)
+			{
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FireImpactVfx, HitLoc, FRotator::ZeroRotator, FVector(0.85f));
+			}
+			else if (Event.Channel == EEdenDamageChannel::Frost && FrostImpactVfx)
+			{
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FrostImpactVfx, HitLoc, FRotator::ZeroRotator, FVector(0.85f));
+			}
+		}
 		return Res;
 	}
 
@@ -164,12 +240,47 @@ FEdenEnvDamageResult UEdenDestructibleComponent::ApplyEnvironmentalDamage(const 
 
 	const FEnzzoDamageResult DmgRes = FEnzzoMagicRules::ApplyPropDamage(CurrentHp, Effective);
 	CurrentHp = DmgRes.RemainingHp;
+
+	// In PartialDestruction regions, load-bearing frames take visible damage down to 35% HP without collapsing
+	if (EffectivePolicy == EEdenDestructionPolicy::PartialDestruction && bIsLoadBearing && PolicyOverride == EEdenDestructionPolicyOverride::InheritFromRegion)
+	{
+		CurrentHp = FMath::Max(CurrentHp, MaxHp * 0.35f);
+		Res.RemainingHp = CurrentHp;
+		UpdateSurfaceVisuals();
+		return Res;
+	}
+
 	Res.RemainingHp = CurrentHp;
 
 	if (DmgRes.bBroken)
 	{
 		Res.bDestroyed = true;
 		SpawnFragmentsAndDestroy(Event);
+		if (UWorld* World = GetWorld())
+		{
+			if (UEdenDestructionManagerSubsystem* Mgr = World->GetSubsystem<UEdenDestructionManagerSubsystem>())
+			{
+				Mgr->TrackDestroyedComponent(this, ResolvedRegionId, ResolvedReset, ResolvedResetDelay);
+			}
+			// Cascade structural collapse to dependent upper components on short staggered timers
+			int32 Idx = 0;
+			for (const TWeakObjectPtr<UEdenDestructibleComponent>& Dep : DependentComponents)
+			{
+				if (Dep.IsValid() && !Dep->IsDestroyed())
+				{
+					TWeakObjectPtr<UEdenDestructibleComponent> WeakDep = Dep;
+					FEdenEnvDamageEvent CauseCopy = Event;
+					FTimerHandle CascadeHandle;
+					World->GetTimerManager().SetTimer(CascadeHandle, [WeakDep, CauseCopy]()
+					{
+						if (UEdenDestructibleComponent* D = WeakDep.Get())
+						{
+							D->NotifySupportDestroyed(CauseCopy);
+						}
+					}, 0.08f + 0.06f * (++Idx), false);
+				}
+			}
+		}
 		return Res;
 	}
 
@@ -394,7 +505,12 @@ void UEdenDestructibleComponent::SpawnFragmentsAndDestroy(const FEdenEnvDamageEv
 
 	OnDestroyed.Broadcast(Owner, KillingEvent);
 
-	if (Owner)
+	if (UPrimitiveComponent* TargetPrim = TargetPrimitive.Get())
+	{
+		TargetPrim->SetVisibility(false, true);
+		TargetPrim->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+	else if (Owner)
 	{
 		if (bHideInsteadOfDestroy)
 		{
@@ -412,7 +528,12 @@ void UEdenDestructibleComponent::UpdateSurfaceVisuals()
 {
 	if (!CachedDynMat)
 	{
-		if (UMeshComponent* Mesh = GetOwner() ? GetOwner()->FindComponentByClass<UMeshComponent>() : nullptr)
+		UMeshComponent* Mesh = Cast<UMeshComponent>(TargetPrimitive.Get());
+		if (!Mesh && GetOwner())
+		{
+			Mesh = GetOwner()->FindComponentByClass<UMeshComponent>();
+		}
+		if (Mesh)
 		{
 			CachedDynMat = Mesh->CreateAndSetMaterialInstanceDynamic(0);
 		}

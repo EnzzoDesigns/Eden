@@ -1,5 +1,7 @@
 #include "Weapons/EdenSlashActor.h"
 #include "Environment/EdenDestructibleComponent.h"
+#include "Environment/EdenDestructionManagerSubsystem.h"
+#include "Environment/EdenDestructibleStructure.h"
 #include "Bosses/EdenBossCharacter.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
@@ -137,6 +139,7 @@ void AEdenSlashActor::ApplyCutAlongBox(const FVector& Center, const FVector& Hal
 	ObjParams.AddObjectTypesToQuery(ECC_Pawn);
 	ObjParams.AddObjectTypesToQuery(ECC_PhysicsBody);
 	ObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+	ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
 
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(EnzzoSlashCut), false, this);
 	if (GetOwner())
@@ -146,6 +149,7 @@ void AEdenSlashActor::ApplyCutAlongBox(const FVector& Center, const FVector& Hal
 
 	World->OverlapMultiByObjectType(Hits, Center, Rot, ObjParams, FCollisionShape::MakeBox(HalfExtent), Query);
 
+	UEdenDestructionManagerSubsystem* DestMgr = World->GetSubsystem<UEdenDestructionManagerSubsystem>();
 	const float EnemyDmg = FEdenDeerCombatRules::SlashEnemyDamage(Ability);
 	const float EnvDmg = FEdenDeerCombatRules::SlashEnvDamage(Ability);
 	const int32 CutTier = static_cast<int32>(Ability);
@@ -159,7 +163,7 @@ void AEdenSlashActor::ApplyCutAlongBox(const FVector& Center, const FVector& Hal
 		}
 		HitActors.Add(HitActor);
 
-		if (UEdenDestructibleComponent* EnvDest = HitActor->FindComponentByClass<UEdenDestructibleComponent>())
+		if (AEdenDestructibleStructure* ModStruct = Cast<AEdenDestructibleStructure>(HitActor))
 		{
 			FEdenEnvDamageEvent CutEv;
 			CutEv.Channel = EEdenDamageChannel::SpatialCut;
@@ -171,7 +175,7 @@ void AEdenSlashActor::ApplyCutAlongBox(const FVector& Center, const FVector& Hal
 			CutEv.CutTier = CutTier;
 			CutEv.InstigatorController = InstigatorCtrl;
 			CutEv.DamageCauser = this;
-			EnvDest->ApplyEnvironmentalDamage(CutEv);
+			ModStruct->DamageNearestSection(CutEv);
 		}
 		else if (HitActor->IsA(APawn::StaticClass()))
 		{
@@ -180,6 +184,20 @@ void AEdenSlashActor::ApplyCutAlongBox(const FVector& Center, const FVector& Hal
 			{
 				Boss->ApplyStaggerDamage(25.0f * CutTier);
 			}
+		}
+		else if (DestMgr)
+		{
+			FEdenEnvDamageEvent CutEv;
+			CutEv.Channel = EEdenDamageChannel::SpatialCut;
+			CutEv.RawAmount = EnvDmg;
+			CutEv.Origin = GetActorLocation();
+			CutEv.Direction = MoveDir;
+			CutEv.ImpulseCm = 900.0f * CutTier;
+			CutEv.bCanSlice = true;
+			CutEv.CutTier = CutTier;
+			CutEv.InstigatorController = InstigatorCtrl;
+			CutEv.DamageCauser = this;
+			DestMgr->ApplyMagicOrWeaponImpact(HitActor, CutEv);
 		}
 	}
 }

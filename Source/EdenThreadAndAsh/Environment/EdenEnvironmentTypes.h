@@ -13,7 +13,89 @@ enum class EEdenEnvMaterial : uint8
 	Metal,
 	Ice,
 	Earth,
-	Foliage
+	Foliage,
+	Glass,
+	Fabric
+};
+
+UENUM(BlueprintType)
+enum class EEdenDestructionPolicy : uint8
+{
+	Protected,
+	CosmeticOnly,
+	PartialDestruction,
+	FullDestruction
+};
+
+UENUM(BlueprintType)
+enum class EEdenDestructionPolicyOverride : uint8
+{
+	InheritFromRegion,
+	ForceProtected,
+	ForceCosmeticOnly,
+	ForcePartialDestruction,
+	ForceFullDestruction
+};
+
+UENUM(BlueprintType)
+enum class EEdenDestructionResetPolicy : uint8
+{
+	ResetOnLeave,
+	ResetAfterTimer,
+	PersistUntilReload,
+	PermanentSave,
+	QuestControlled
+};
+
+UENUM(BlueprintType)
+enum class EEdenGroundImpactKind : uint8
+{
+	ExplosionCrater,
+	FireScorch,
+	FrostPatch,
+	EarthFracture,
+	LightningBurn
+};
+
+USTRUCT(BlueprintType)
+struct EDENTHREADANDASH_API FEdenDestructionRegionDef
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Environment|Destruction")
+	FName RegionId = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Environment|Destruction")
+	FVector Center = FVector::ZeroVector;
+
+	/** If > 0, treated as a sphere radius (cm); otherwise BoxExtent is used. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Environment|Destruction")
+	float RadiusCm = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Environment|Destruction")
+	FVector BoxExtent = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Environment|Destruction")
+	EEdenDestructionPolicy Policy = EEdenDestructionPolicy::Protected;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Environment|Destruction")
+	EEdenDestructionResetPolicy ResetPolicy = EEdenDestructionResetPolicy::PersistUntilReload;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Environment|Destruction")
+	float ResetDelaySec = 60.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Environment|Destruction")
+	int32 Priority = 10;
+
+	bool ContainsPoint(const FVector& Point) const
+	{
+		if (RadiusCm > 0.0f)
+		{
+			return FVector::DistSquared(Center, Point) <= (RadiusCm * RadiusCm);
+		}
+		const FVector Delta = (Point - Center).GetAbs();
+		return Delta.X <= BoxExtent.X && Delta.Y <= BoxExtent.Y && Delta.Z <= BoxExtent.Z;
+	}
 };
 
 UENUM(BlueprintType)
@@ -108,5 +190,8 @@ struct EDENTHREADANDASH_API FEdenEnvMaterialRules
 	static bool CanIgnite(EEdenEnvMaterial Material);
 	static bool ConductsElectricity(EEdenEnvMaterial Material);
 	static bool ReactsToWind(EEdenEnvMaterial Material);
+	static bool IsFragileShatter(EEdenEnvMaterial Material);
 	static FLinearColor DefaultTintForMaterial(EEdenEnvMaterial Material);
+	static EEdenEnvMaterial ClassifyMaterialFromName(const FString& AssetOrMaterialName);
+	static EEdenDestructionPolicy ResolveEffectivePolicy(EEdenDestructionPolicy RegionPolicy, EEdenDestructionPolicyOverride Override);
 };

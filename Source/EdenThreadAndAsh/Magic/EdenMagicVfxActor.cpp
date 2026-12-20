@@ -222,26 +222,31 @@ void AEdenMagicVfxActor::InitPreset(EEdenVfxPreset InPreset, const FVector& InDi
 			if (FireImpactVfx) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FireImpactVfx, Loc, FRotator::ZeroRotator, FVector(4.0f)); }
 			if (GravityVfx)    { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, GravityVfx, Loc, FRotator::ZeroRotator, FVector(3.2f)); }
 		}
-		// Small Magic-style stacked cathedral-scale glowing crimson-white sky circles + rising runes + ground fire ring
+		// Faithful Small Magic blast.js stacked cathedral-scale sky circles:
+		// Original HEIGHTS = [3.5, 7.5, 11.5, 16, 21, 27]m, RADII = [9, 4.8, 7.2, 3.8, 11.5, 3]m
+		// Counter-rotation = (i % 2 ? -1 : 1) * (0.4 + 0.1 * i) rad/s (converted to deg/s)
 		{
 			const FLinearColor CrimsonGlow(7.5f, 2.1f, 2.8f, 1.0f);
-			const FLinearColor WhiteHotGlow(9.0f, 5.2f, 5.8f, 1.0f);
-			const FLinearColor GoldEmber(6.5f, 2.8f, 0.5f, 1.0f);
-			// Tier 0: Ground circle
-			SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(0, 0, 18.f),   FRotator::ZeroRotator, 4.5f, 6.2f,  35.f, GoldEmber);
-			// Tier 1: Lower mid-air circle
-			SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(0, 0, 220.f),  FRotator::ZeroRotator, 3.2f, 4.4f, -55.f, CrimsonGlow);
-			// Tier 2: Mid-height circle
-			SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(0, 0, 440.f),  FRotator::ZeroRotator, 2.4f, 3.3f,  75.f, CrimsonGlow);
-			// Tier 3: Upper-mid wide circle
-			SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(0, 0, 680.f),  FRotator::ZeroRotator, 4.8f, 6.4f, -45.f, CrimsonGlow);
-			// Tier 4: Small focal ring below canopy
-			SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(0, 0, 910.f),  FRotator::ZeroRotator, 2.1f, 2.8f,  95.f, WhiteHotGlow);
-			// Tier 5: Giant cathedral-scale overhead glowing sky circle
-			SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(0, 0, 1180.f), FRotator::ZeroRotator, 8.2f, 10.5f, -28.f, WhiteHotGlow);
+			const FLinearColor WhiteHotGlow(9.5f, 5.8f, 6.2f, 1.0f);
+			const FLinearColor GoldEmber(6.8f, 2.6f, 0.45f, 1.0f);
+			static const float HeightsCm[6] = { 210.f, 450.f, 690.f, 960.f, 1260.f, 1620.f };
+			static const float RadiiScale[6] = { 9.0f, 4.8f, 7.2f, 3.8f, 11.5f, 3.0f };
+			for (int32 i = 0; i < 6; ++i)
+			{
+				const float SpinDeg = (i % 2 ? -1.f : 1.f) * FMath::RadiansToDegrees(0.4f + 0.1f * i);
+				const FLinearColor& Col = (i == 0) ? GoldEmber : ((i >= 4) ? WhiteHotGlow : CrimsonGlow);
+				SpawnRunicDisc(
+					TEXT("T_SmallMagic_RunicCircle.png"),
+					FVector(0.f, 0.f, HeightsCm[i]),
+					FRotator::ZeroRotator,
+					RadiiScale[i] * 0.72f,
+					RadiiScale[i] * 1.05f,
+					SpinDeg,
+					Col);
+			}
 
 			// Rising glowing vertical Elder Futhark runes around the base
-			SpawnRisingRuneRing(10, TargetRadiusCm * 0.55f, 180.f, GoldEmber);
+			SpawnRisingRuneRing(12, TargetRadiusCm * 0.55f, 190.f, GoldEmber);
 		}
 		// Ground fire ring + smoke plumes
 		SpawnTranslucentPlumes(FireSpriteMat, 8, TargetRadiusCm * 0.42f, 1.6f, 4.2f, 240.f);

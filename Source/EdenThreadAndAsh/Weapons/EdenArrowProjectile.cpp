@@ -3,6 +3,8 @@
 #include "Characters/EdenPlayerCharacter.h"
 #include "Bosses/EdenBossCharacter.h"
 #include "Environment/EdenDestructibleComponent.h"
+#include "Environment/EdenDestructionManagerSubsystem.h"
+#include "Environment/EdenDestructibleStructure.h"
 #include "Magic/EnzzoMagicStatusComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SphereComponent.h"
@@ -142,18 +144,31 @@ void AEdenArrowProjectile::ApplyElementalImpact(AActor* HitActor, UPrimitiveComp
 
 	const FVector VelDir = GetVelocity().GetSafeNormal(UE_SMALL_NUMBER, GetActorForwardVector());
 
-	// 1. Shared environmental damage (focused, lighter than Owl spells)
-	if (UEdenDestructibleComponent* EnvDest = HitActor->FindComponentByClass<UEdenDestructibleComponent>())
+	// 1. Shared environmental damage (focused, lighter than Owl spells) via World Destruction Manager
+	FEdenEnvDamageEvent EnvEv;
+	EnvEv.Channel = FEdenDeerCombatRules::DamageChannelForElement(ArrowElement);
+	EnvEv.RawAmount = (ArrowElement == EEdenWeaponElement::Earth) ? 1.6f : 0.85f;
+	EnvEv.Origin = Hit.ImpactPoint;
+	EnvEv.Direction = VelDir;
+	EnvEv.ImpulseCm = (ArrowElement == EEdenWeaponElement::Earth) ? 1600.0f : 450.0f;
+	EnvEv.InstigatorController = GetInstigatorController();
+	EnvEv.DamageCauser = this;
+
+	if (AEdenDestructibleStructure* ModStruct = Cast<AEdenDestructibleStructure>(HitActor))
 	{
-		FEdenEnvDamageEvent EnvEv;
-		EnvEv.Channel = FEdenDeerCombatRules::DamageChannelForElement(ArrowElement);
-		EnvEv.RawAmount = (ArrowElement == EEdenWeaponElement::Earth) ? 1.6f : 0.85f;
-		EnvEv.Origin = Hit.ImpactPoint;
-		EnvEv.Direction = VelDir;
-		EnvEv.ImpulseCm = (ArrowElement == EEdenWeaponElement::Earth) ? 1600.0f : 450.0f;
-		EnvEv.InstigatorController = GetInstigatorController();
-		EnvEv.DamageCauser = this;
-		EnvDest->ApplyEnvironmentalDamage(EnvEv);
+		ModStruct->DamageNearestSection(EnvEv);
+	}
+	else if (UEdenDestructionManagerSubsystem* DestMgr = World->GetSubsystem<UEdenDestructionManagerSubsystem>())
+	{
+		DestMgr->ApplyMagicOrWeaponImpact(HitActor, EnvEv);
+		if (ArrowElement == EEdenWeaponElement::Fire)
+		{
+			DestMgr->ApplyGroundImpact(Hit.ImpactPoint, EEdenGroundImpactKind::FireScorch, 95.0f);
+		}
+		else if (ArrowElement == EEdenWeaponElement::Ice)
+		{
+			DestMgr->ApplyGroundImpact(Hit.ImpactPoint, EEdenGroundImpactKind::FrostPatch, 110.0f);
+		}
 	}
 
 	// 2. Focused elemental arrow reactions

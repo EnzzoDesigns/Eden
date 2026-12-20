@@ -5,6 +5,8 @@
 #include "Magic/EnzzoMagicStatusComponent.h"
 #include "Magic/EdenMagicVfxActor.h"
 #include "Environment/EdenDestructibleComponent.h"
+#include "Environment/EdenDestructionManagerSubsystem.h"
+#include "Environment/EdenDestructibleStructure.h"
 #include "Characters/EdenPlayerCharacter.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -1532,15 +1534,23 @@ void UEnzzoMagicComponent::DetonateExplosion()
 	}
 	AEdenMagicVfxActor::SpawnEffect(World, EEdenVfxPreset::ExplosionBurst, Center, FVector::UpVector, RadiusCm);
 
+	// Terrain & ground interaction: 3D crater in FullDestruction regions, temporary cosmetic scorch in Protected regions
+	if (UEdenDestructionManagerSubsystem* DestMgr = World->GetSubsystem<UEdenDestructionManagerSubsystem>())
+	{
+		DestMgr->ApplyGroundImpact(Center, EEdenGroundImpactKind::ExplosionCrater, RadiusCm * 0.55f);
+	}
+
 	// Radial physics + damage reusing FEnzzoMagicRules::BlastFalloff
 	TArray<FOverlapResult> Hits;
 	FCollisionObjectQueryParams ObjParams;
 	ObjParams.AddObjectTypesToQuery(ECC_PhysicsBody);
 	ObjParams.AddObjectTypesToQuery(ECC_Pawn);
 	ObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+	ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(EnzzoExplosionDetonate), false, OwnerActor);
 	World->OverlapMultiByObjectType(Hits, Center, FQuat::Identity, ObjParams, FCollisionShape::MakeSphere(RadiusCm), Query);
 
+	UEdenDestructionManagerSubsystem* DestMgr = World->GetSubsystem<UEdenDestructionManagerSubsystem>();
 	AController* InstigatorCtrl = Cast<APawn>(OwnerActor) ? Cast<APawn>(OwnerActor)->GetController() : nullptr;
 	TSet<AActor*> Seen;
 	for (const FOverlapResult& H : Hits)
@@ -1578,7 +1588,7 @@ void UEnzzoMagicComponent::DetonateExplosion()
 			PhysPrim->AddImpulse(PushDir * ImpulseCm, NAME_None, false);
 		}
 
-		if (UEdenDestructibleComponent* EnvDest = HitActor->FindComponentByClass<UEdenDestructibleComponent>())
+		if (AEdenDestructibleStructure* ModStruct = Cast<AEdenDestructibleStructure>(HitActor))
 		{
 			FEdenEnvDamageEvent ExpEv;
 			ExpEv.Channel = EEdenDamageChannel::Explosion;
@@ -1587,7 +1597,7 @@ void UEnzzoMagicComponent::DetonateExplosion()
 			ExpEv.Direction = PushDir;
 			ExpEv.InstigatorController = InstigatorCtrl;
 			ExpEv.DamageCauser = OwnerActor;
-			EnvDest->ApplyEnvironmentalDamage(ExpEv);
+			ModStruct->DamageNearestSection(ExpEv);
 		}
 		else if (MagicProp)
 		{
@@ -1605,6 +1615,17 @@ void UEnzzoMagicComponent::DetonateExplosion()
 			{
 				Enemy->LaunchCharacter(PushDir * (1400.0f * Strength), true, true);
 			}
+		}
+		else if (DestMgr)
+		{
+			FEdenEnvDamageEvent ExpEv;
+			ExpEv.Channel = EEdenDamageChannel::Explosion;
+			ExpEv.RawAmount = Params.Damage * Strength;
+			ExpEv.Origin = Center;
+			ExpEv.Direction = PushDir;
+			ExpEv.InstigatorController = InstigatorCtrl;
+			ExpEv.DamageCauser = OwnerActor;
+			DestMgr->ApplyMagicOrWeaponImpact(HitActor, ExpEv);
 		}
 	}
 

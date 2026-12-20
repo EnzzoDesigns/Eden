@@ -59,6 +59,33 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Environment|Destruction")
 	bool bHideInsteadOfDestroy = false;
 
+	/** Asset-level permission override (e.g. destructible barrel inside a Protected city, or quest shrine in Wilderness). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Environment|Destruction")
+	EEdenDestructionPolicyOverride PolicyOverride = EEdenDestructionPolicyOverride::InheritFromRegion;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Environment|Destruction")
+	EEdenDestructionResetPolicy ResetPolicy = EEdenDestructionResetPolicy::PersistUntilReload;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Environment|Destruction")
+	FName RegionId = NAME_None;
+
+	/** True for structural foundations/walls/beams that support upper sections (e.g. roofs). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Environment|Destruction")
+	bool bIsLoadBearing = false;
+
+	/** Optional explicit primitive component (enables multi-part modular buildings on one Actor). */
+	UPROPERTY(Transient)
+	TWeakObjectPtr<UPrimitiveComponent> TargetPrimitive;
+
+	/** Dependent upper components that collapse if their supports are destroyed. */
+	TArray<TWeakObjectPtr<UEdenDestructibleComponent>> DependentComponents;
+
+	/** Supporting components keeping this section upright; collapses when all supports are gone. */
+	TArray<TWeakObjectPtr<UEdenDestructibleComponent>> SupportingComponents;
+
+	void AddStructuralSupport(UEdenDestructibleComponent* SupportComp);
+	void NotifySupportDestroyed(const FEdenEnvDamageEvent& CauseEvent);
+
 	FOnEdenEnvDestroyed OnDestroyed;
 
 protected:

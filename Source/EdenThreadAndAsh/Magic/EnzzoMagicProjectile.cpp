@@ -2,6 +2,8 @@
 #include "Magic/EnzzoMagicStatusComponent.h"
 #include "Magic/EdenMagicVfxActor.h"
 #include "Environment/EdenDestructibleComponent.h"
+#include "Environment/EdenDestructionManagerSubsystem.h"
+#include "Environment/EdenDestructibleStructure.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
@@ -264,16 +266,26 @@ void AEnzzoMagicProjectile::Explode(const FVector& Point, const FVector& Normal,
 		ShockwaveMesh->SetVisibility(false);
 	}
 
-	// Radial impulse + damage matching spells.ts explode() 1:1
+	// Radial impulse + damage matching spells.ts explode() 1:1 + World Destruction Manager
 	UWorld* World = GetWorld();
 	if (World)
 	{
+		UEdenDestructionManagerSubsystem* DestMgr = World->GetSubsystem<UEdenDestructionManagerSubsystem>();
+		if (DestMgr)
+		{
+			DestMgr->ApplyGroundImpact(
+				Point,
+				(LabKind == EEnzzoMagicLabSpell::ChargedBlast) ? EEdenGroundImpactKind::ExplosionCrater : EEdenGroundImpactKind::FireScorch,
+				LabParams.RadiusCm() * 0.45f);
+		}
+
 		const float RadiusCm = LabParams.RadiusCm();
 		TArray<FOverlapResult> Overlaps;
 		FCollisionObjectQueryParams ObjParams;
 		ObjParams.AddObjectTypesToQuery(ECC_PhysicsBody);
 		ObjParams.AddObjectTypesToQuery(ECC_Pawn);
 		ObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+		ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
 
 		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(EnzzoMagicExplode), false, this);
 		if (AActor* OwnerActor = GetOwner())
@@ -343,7 +355,18 @@ void AEnzzoMagicProjectile::Explode(const FVector& Point, const FVector& Normal,
 
 			// Splash damage is half of a direct hit (spells.ts line 438).
 			const float PropDamage = LabParams.Damage * Strength * (bIsDirect ? 1.0f : 0.5f);
-			if (UEdenDestructibleComponent* EnvDest = HitActor->FindComponentByClass<UEdenDestructibleComponent>())
+			if (AEdenDestructibleStructure* ModStruct = Cast<AEdenDestructibleStructure>(HitActor))
+			{
+				FEdenEnvDamageEvent EnvEv;
+				EnvEv.Channel = (LabKind == EEnzzoMagicLabSpell::Firebolt) ? EEdenDamageChannel::Fire : EEdenDamageChannel::Explosion;
+				EnvEv.RawAmount = PropDamage;
+				EnvEv.Origin = Point;
+				EnvEv.Direction = PushDir;
+				EnvEv.InstigatorController = GetInstigatorController();
+				EnvEv.DamageCauser = this;
+				ModStruct->DamageNearestSection(EnvEv);
+			}
+			else if (UEdenDestructibleComponent* EnvDest = HitActor->FindComponentByClass<UEdenDestructibleComponent>())
 			{
 				FEdenEnvDamageEvent EnvEv;
 				EnvEv.Channel = (LabKind == EEnzzoMagicLabSpell::Firebolt) ? EEdenDamageChannel::Fire : EEdenDamageChannel::Explosion;
@@ -381,6 +404,17 @@ void AEnzzoMagicProjectile::Explode(const FVector& Point, const FVector& Normal,
 						Status->ApplyBurn(GetInstigatorController(), 3.0f, 3, 1.0f);
 					}
 				}
+			}
+			else if (DestMgr)
+			{
+				FEdenEnvDamageEvent EnvEv;
+				EnvEv.Channel = (LabKind == EEnzzoMagicLabSpell::Firebolt) ? EEdenDamageChannel::Fire : EEdenDamageChannel::Explosion;
+				EnvEv.RawAmount = PropDamage;
+				EnvEv.Origin = Point;
+				EnvEv.Direction = PushDir;
+				EnvEv.InstigatorController = GetInstigatorController();
+				EnvEv.DamageCauser = this;
+				DestMgr->ApplyMagicOrWeaponImpact(HitActor, EnvEv);
 			}
 		}
 	}
