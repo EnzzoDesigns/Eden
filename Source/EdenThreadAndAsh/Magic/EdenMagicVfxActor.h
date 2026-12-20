@@ -43,6 +43,9 @@ public:
 	/** Cached Small Magic-style unlit translucent glowing runic circle material (HDR tintable, zero disk hitch after first load). */
 	static UMaterialInstanceDynamic* CreateRunicCircleMaterial(UObject* Outer, const FString& TextureFileName, const FLinearColor& HdrTint);
 
+	/** If true, runic circles stay alive & spinning indefinitely until caller calls Destroy(). */
+	void SetHoldIndefinitely(bool bInHold);
+
 protected:
 	virtual void Tick(float DeltaTime) override;
 
@@ -87,6 +90,7 @@ private:
 	float TargetRadiusCm = 300.0f;
 	float Age = 0.0f;
 	float Duration = 0.7f;
+	bool bHoldIndefinitely = false;
 
 	UPROPERTY() TObjectPtr<UStaticMesh> PlaneMesh;
 	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;

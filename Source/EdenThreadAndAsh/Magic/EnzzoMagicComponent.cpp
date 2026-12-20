@@ -483,8 +483,8 @@ void UEnzzoMagicComponent::UpdateMP(float DeltaTime)
 		MPRegenCooldown = MPRegenDelaySec;
 		if (CurrentMP <= 0.0f)
 		{
-			// Out of MP: automatically end channeling and extinguish active magic circles
-			ReleaseCast();
+			// Out of MP: spell FAILS (interrupts & cancels cleanly without firing/detonating!)
+			InterruptCast();
 		}
 		return;
 	}
@@ -754,10 +754,7 @@ void UEnzzoMagicComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	if (bCharging || bChargingExplosion)
 	{
 		ChargeSeconds += DeltaTime;
-		if (bChargingExplosion && FEnzzoMagicRules::ExplosionChargeLevel(ChargeSeconds) >= 1.0f)
-		{
-			DetonateExplosion();
-		}
+		// Explosion now stays held (keeping all 6 sky circles active) until the player releases the button or MP runs out!
 	}
 	if (KickTimer > 0.0f)
 	{
@@ -1552,12 +1549,16 @@ void UEnzzoMagicComponent::BeginExplosionCharge()
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, RuneVfx, ExplosionTargetPoint + FVector(0.f, 0.f, 55.f), FRotator::ZeroRotator, FVector(2.5f));
 	}
-	// Spawn Small Magic blast.js 6-tier stacked glowing sky circles right as charge begins
+	// Spawn Small Magic blast.js 6-tier stacked glowing sky circles and HOLD them active until release or 0 MP
 	if (AEdenMagicVfxActor* OldCharge = ActiveExplosionChargeVfx.Get())
 	{
 		OldCharge->Destroy();
 	}
 	ActiveExplosionChargeVfx = AEdenMagicVfxActor::SpawnEffect(World, EEdenVfxPreset::ExplosionCharge, ExplosionTargetPoint, FVector::UpVector, FEnzzoMagicLabConfig::ExplosionParams().RadiusCm());
+	if (AEdenMagicVfxActor* ChargeFx = ActiveExplosionChargeVfx.Get())
+	{
+		ChargeFx->SetHoldIndefinitely(true);
+	}
 	UpdateTickState();
 }
 
@@ -1905,7 +1906,7 @@ void UEnzzoMagicComponent::UpdateVisualHelpers(float DeltaTime)
 		}
 	}
 
-	// Persistent glowing runic circle while holding ANY non-Firebolt spell (disappears on release or 0 MP)
+	// Persistent large glowing runic circle IN FRONT of the Owl while holding ANY non-Firebolt spell (disappears on release or 0 MP)
 	const bool bShowChannelCircle = IsChannelingSpell();
 	if (ActiveChannelCircleFront && ActiveChannelCircleBack)
 	{
@@ -1913,10 +1914,10 @@ void UEnzzoMagicComponent::UpdateVisualHelpers(float DeltaTime)
 		ActiveChannelCircleBack->SetVisibility(bShowChannelCircle);
 		if (bShowChannelCircle)
 		{
-			const FVector CirclePos = Tip + AimDir * 55.0f;
+			const FVector CirclePos = Tip + AimDir * 115.0f;
 			const FRotator FacingRot = FRotationMatrix::MakeFromZ(AimDir).Rotator();
 			const float SpinDeg = VisualTime * 95.0f;
-			const float Pulse = 1.45f + FMath::Sin(VisualTime * 7.0f) * 0.12f;
+			const float Pulse = 2.85f + FMath::Sin(VisualTime * 7.0f) * 0.18f;
 
 			FQuat FrontQ = FacingRot.Quaternion() * FQuat(FVector::UpVector, FMath::DegreesToRadians(SpinDeg));
 			FQuat BackQ  = FrontQ * FQuat(FVector::ForwardVector, PI);

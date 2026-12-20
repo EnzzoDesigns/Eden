@@ -179,6 +179,15 @@ void AEdenMagicVfxActor::SpawnRisingRuneRing(int32 Count, float RingRadiusCm, fl
 	}
 }
 
+void AEdenMagicVfxActor::SetHoldIndefinitely(bool bInHold)
+{
+	bHoldIndefinitely = bInHold;
+	if (bHoldIndefinitely)
+	{
+		SetLifeSpan(0.0f);
+	}
+}
+
 void AEdenMagicVfxActor::SpawnTranslucentPlumes(UMaterialInterface* Mat, int32 Count, float SpreadCm, float ScaleMin, float ScaleMax, float RiseSpeed)
 {
 	if (!PlaneMesh || !Mat) { return; }
@@ -310,7 +319,7 @@ void AEdenMagicVfxActor::InitPreset(EEdenVfxPreset InPreset, const FVector& InDi
 		break;
 
 	case EEdenVfxPreset::WindGustRings:
-		Duration = 0.75f;
+		Duration = 0.65f;
 		if (World)
 		{
 			for (int32 i = 0; i < 3; ++i)
@@ -319,9 +328,10 @@ void AEdenMagicVfxActor::InitPreset(EEdenVfxPreset InPreset, const FVector& InDi
 				if (FrostTrailVfx) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FrostTrailVfx, StepLoc, Rot, FVector(1.5f + i * 0.35f)); }
 			}
 		}
-		SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), Dir * 90.f,  FRotator(90.f, 0.f, 0.f), 1.8f, 3.6f, 140.f, FLinearColor(2.2f, 6.2f, 4.5f, 1.f));
-		SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), Dir * 260.f, FRotator(90.f, 0.f, 0.f), 2.4f, 4.8f, -120.f, FLinearColor(2.8f, 6.8f, 5.2f, 1.f));
-		SpawnTranslucentPlumes(SmokeSpriteMat, 4, 90.f, 0.8f, 2.6f, 60.f);
+		// Actor is already oriented along Dir.Rotation(), so local +X is straight IN FRONT of the caster!
+		SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(120.f, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), 2.0f, 3.8f,  140.f, FLinearColor(2.2f, 6.2f, 4.5f, 1.f));
+		SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(300.f, 0.f, 0.f), FRotator(90.f, 0.f, 0.f), 2.6f, 5.0f, -120.f, FLinearColor(2.8f, 6.8f, 5.2f, 1.f));
+		SpawnTranslucentPlumes(SmokeSpriteMat, 3, 90.f, 0.7f, 2.0f, 50.f);
 		for (FPlumeState& P : Plumes)
 		{
 			P.Velocity += Dir * 1400.f;
@@ -425,7 +435,7 @@ void AEdenMagicVfxActor::Tick(float DeltaTime)
 
 	// Animate Small Magic glowing runic circles & rising runes
 	const float FadeIn = FMath::Clamp(T / 0.12f, 0.f, 1.f);
-	const float FadeOut = FMath::Clamp((1.f - T) / 0.25f, 0.f, 1.f);
+	const float FadeOut = bHoldIndefinitely ? 1.0f : FMath::Clamp((1.f - T) / 0.25f, 0.f, 1.f);
 	const float Alpha = FadeIn * FadeOut;
 	for (FRunicDiscState& D : RunicDiscs)
 	{
@@ -435,6 +445,12 @@ void AEdenMagicVfxActor::Tick(float DeltaTime)
 		if (D.RiseSpeed != 0.f)
 		{
 			D.Comp->AddRelativeLocation(FVector(0.f, 0.f, D.RiseSpeed * DeltaTime));
+			if (bHoldIndefinitely && D.Comp->GetRelativeLocation().Z > 620.f)
+			{
+				FVector Loc = D.Comp->GetRelativeLocation();
+				Loc.Z = 25.f;
+				D.Comp->SetRelativeLocation(Loc);
+			}
 		}
 		if (D.bBillboard && bHasCam)
 		{
@@ -470,7 +486,7 @@ void AEdenMagicVfxActor::Tick(float DeltaTime)
 		}
 	}
 
-	if (Age >= Duration)
+	if (!bHoldIndefinitely && Age >= Duration)
 	{
 		Destroy();
 	}
