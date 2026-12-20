@@ -12,12 +12,18 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/Image.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Components/SizeBox.h"
 #include "Components/Spacer.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Engine/Texture2D.h"
 #include "GameFramework/PlayerController.h"
+#include "ImageUtils.h"
+#include "Misc/Paths.h"
 #include "Styling/CoreStyle.h"
 
 namespace EdenWardenStyle
@@ -76,29 +82,60 @@ UButton* UEdenClassMenuWidget::MakeStyledButton(const FString& Label, int32 Font
 	return B;
 }
 
-UButton* UEdenClassMenuWidget::MakeActionCard(const FString& Title, const FString& Subtitle, bool bPrimary, UTextBlock*& OutTitle, UTextBlock*& OutSub)
+UTexture2D* UEdenClassMenuWidget::LoadMenuTexture(const FString& FileName)
+{
+	const FString FullPath = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("UI/Menu"), FileName);
+	if (UTexture2D* Tex = FImageUtils::ImportFileAsTexture2D(FullPath))
+	{
+		LoadedArtTextures.Add(Tex);
+		return Tex;
+	}
+	return nullptr;
+}
+
+UButton* UEdenClassMenuWidget::MakeActionCard(const FString& Title, const FString& Subtitle, bool bPrimary, const FString& ArtFile, UTextBlock*& OutTitle, UTextBlock*& OutSub)
 {
 	using namespace EdenWardenStyle;
 	UButton* B = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
 	FButtonStyle Style;
 	const FLinearColor BorderCol = bPrimary ? GoldBright : GoldTrim;
-	const float BorderW = bPrimary ? 2.6f : 1.5f;
-	const FLinearColor FillCol = bPrimary ? FLinearColor(0.11f, 0.08f, 0.045f, 0.96f) : CardDark;
-	Style.SetNormal(Rounded(FillCol, BorderCol, BorderW, 10.f));
-	Style.SetHovered(Rounded(FLinearColor(0.16f, 0.12f, 0.07f, 0.98f), GoldBright, 2.8f, 10.f));
-	Style.SetPressed(Rounded(FLinearColor(0.22f, 0.16f, 0.08f, 1.0f), GoldBright, 2.8f, 10.f));
-	Style.SetNormalPadding(FMargin(12.f, 22.f));
-	Style.SetPressedPadding(FMargin(12.f, 23.f, 12.f, 21.f));
+	const float BorderW = bPrimary ? 2.8f : 1.6f;
+	Style.SetNormal(Rounded(CardDark, BorderCol, BorderW, 10.f));
+	Style.SetHovered(Rounded(FLinearColor(0.16f, 0.12f, 0.07f, 0.98f), GoldBright, 3.0f, 10.f));
+	Style.SetPressed(Rounded(FLinearColor(0.22f, 0.16f, 0.08f, 1.0f), GoldBright, 3.0f, 10.f));
+	Style.SetNormalPadding(FMargin(2.f));
+	Style.SetPressedPadding(FMargin(2.f));
 	B->SetStyle(Style);
 
+	USizeBox* CardSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+	CardSize->SetHeightOverride(155.f);
+
+	UOverlay* Ov = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
+	CardSize->AddChild(Ov);
+
+	if (UTexture2D* ArtTex = LoadMenuTexture(ArtFile))
+	{
+		UImage* ArtImg = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+		ArtImg->SetBrushFromTexture(ArtTex, false);
+		if (UOverlaySlot* OS = Ov->AddChildToOverlay(ArtImg))
+		{
+			OS->SetHorizontalAlignment(HAlign_Fill);
+			OS->SetVerticalAlignment(VAlign_Fill);
+		}
+	}
+
+	// Bottom gradient scrim for crisp gold text over card artwork
+	UBorder* TextScrim = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+	TextScrim->SetBrushColor(FLinearColor(0.02f, 0.025f, 0.045f, 0.72f));
+	TextScrim->SetPadding(FMargin(8.f, 8.f));
 	UVerticalBox* VB = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
 	UTextBlock* T1 = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 	T1->SetText(FText::FromString(Title));
-	T1->SetFont(Font("Bold", 14));
+	T1->SetFont(Font("Bold", 13));
 	T1->SetColorAndOpacity(FSlateColor(bPrimary ? GoldBright : Cream));
 	T1->SetJustification(ETextJustify::Center);
 	T1->SetAutoWrapText(true);
-	if (UVerticalBoxSlot* S1 = VB->AddChildToVerticalBox(T1)) { S1->SetPadding(FMargin(0.f, 0.f, 0.f, 4.f)); }
+	VB->AddChildToVerticalBox(T1);
 
 	UTextBlock* T2 = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
 	T2->SetText(FText::FromString(Subtitle));
@@ -108,7 +145,14 @@ UButton* UEdenClassMenuWidget::MakeActionCard(const FString& Title, const FStrin
 	T2->SetAutoWrapText(true);
 	VB->AddChildToVerticalBox(T2);
 
-	B->AddChild(VB);
+	TextScrim->AddChild(VB);
+	if (UOverlaySlot* OS = Ov->AddChildToOverlay(TextScrim))
+	{
+		OS->SetHorizontalAlignment(HAlign_Fill);
+		OS->SetVerticalAlignment(VAlign_Bottom);
+	}
+
+	B->AddChild(CardSize);
 	OutTitle = T1;
 	OutSub = T2;
 	return B;
@@ -121,9 +165,21 @@ void UEdenClassMenuWidget::BuildTree()
 	UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("WardenMenuRoot"));
 	WidgetTree->RootWidget = Root;
 
-	// Atmospheric dark scrim behind menu
+	// Full-bleed illustrated Eden: Thread & Ash backdrop (Owl & Guardian flanks + autumn canopy header)
+	if (UTexture2D* BgTex = LoadMenuTexture(TEXT("menu_bg_full.png")))
+	{
+		UImage* BgImg = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("FullArtBackdrop"));
+		BgImg->SetBrushFromTexture(BgTex, false);
+		if (UCanvasPanelSlot* S = Root->AddChildToCanvas(BgImg))
+		{
+			S->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+			S->SetOffsets(FMargin(0.f));
+		}
+	}
+
+	// Subtle dark readability scrim over full art backdrop
 	UBorder* Dim = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BackdropDim"));
-	Dim->SetBrushColor(FLinearColor(0.015f, 0.018f, 0.032f, 0.80f));
+	Dim->SetBrushColor(FLinearColor(0.015f, 0.018f, 0.032f, 0.42f));
 	if (UCanvasPanelSlot* S = Root->AddChildToCanvas(Dim))
 	{
 		S->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
@@ -225,19 +281,55 @@ void UEdenClassMenuWidget::BuildTree()
 	if (UHorizontalBoxSlot* HS = HeroRow->AddChildToHorizontalBox(PrevBtn)) { HS->SetVerticalAlignment(VAlign_Center); HS->SetPadding(FMargin(0.f, 0.f, 6.f, 0.f)); }
 
 	HeroCardOwlBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
-	HeroCardOwlBorder->SetPadding(FMargin(2.f));
-	UTextBlock* OwlLblTmp = nullptr;
-	OwlPortraitBtn = MakeStyledButton(TEXT("OWL WARDEN\nARCANE MAGE"), 11, FLinearColor(0.11f, 0.07f, 0.22f, 0.96f), OwlAccent, OwlLblTmp, FMargin(14.f, 16.f));
-	OwlPortraitLabel = OwlLblTmp;
+	HeroCardOwlBorder->SetPadding(FMargin(3.f));
+	OwlPortraitBtn = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
+	{
+		USizeBox* PSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+		PSize->SetWidthOverride(130.f);
+		PSize->SetHeightOverride(86.f);
+		UOverlay* POv = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
+		PSize->AddChild(POv);
+		if (UTexture2D* OwlTex = LoadMenuTexture(TEXT("portrait_owl.png")))
+		{
+			UImage* Img = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+			Img->SetBrushFromTexture(OwlTex, false);
+			if (UOverlaySlot* OS = POv->AddChildToOverlay(Img)) { OS->SetHorizontalAlignment(HAlign_Fill); OS->SetVerticalAlignment(VAlign_Fill); }
+		}
+		OwlPortraitLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+		OwlPortraitLabel->SetText(FText::FromString(TEXT("OWL MAGE")));
+		OwlPortraitLabel->SetFont(Font("Bold", 10));
+		OwlPortraitLabel->SetColorAndOpacity(FSlateColor(GoldBright));
+		OwlPortraitLabel->SetJustification(ETextJustify::Center);
+		if (UOverlaySlot* OS = POv->AddChildToOverlay(OwlPortraitLabel)) { OS->SetHorizontalAlignment(HAlign_Fill); OS->SetVerticalAlignment(VAlign_Bottom); }
+		OwlPortraitBtn->AddChild(PSize);
+	}
 	OwlPortraitBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleSelectOwl);
 	HeroCardOwlBorder->AddChild(OwlPortraitBtn);
 	if (UHorizontalBoxSlot* HS = HeroRow->AddChildToHorizontalBox(HeroCardOwlBorder)) { HS->SetPadding(FMargin(4.f, 0.f)); HS->SetVerticalAlignment(VAlign_Center); }
 
 	HeroCardDeerBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
-	HeroCardDeerBorder->SetPadding(FMargin(2.f));
-	UTextBlock* DeerLblTmp = nullptr;
-	DeerPortraitBtn = MakeStyledButton(TEXT("DEER WARDEN\nWEAPON MASTER"), 11, FLinearColor(0.06f, 0.16f, 0.10f, 0.96f), DeerAccent, DeerLblTmp, FMargin(14.f, 16.f));
-	DeerPortraitLabel = DeerLblTmp;
+	HeroCardDeerBorder->SetPadding(FMargin(3.f));
+	DeerPortraitBtn = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
+	{
+		USizeBox* PSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+		PSize->SetWidthOverride(130.f);
+		PSize->SetHeightOverride(86.f);
+		UOverlay* POv = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
+		PSize->AddChild(POv);
+		if (UTexture2D* DeerTex = LoadMenuTexture(TEXT("portrait_deer.png")))
+		{
+			UImage* Img = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+			Img->SetBrushFromTexture(DeerTex, false);
+			if (UOverlaySlot* OS = POv->AddChildToOverlay(Img)) { OS->SetHorizontalAlignment(HAlign_Fill); OS->SetVerticalAlignment(VAlign_Fill); }
+		}
+		DeerPortraitLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+		DeerPortraitLabel->SetText(FText::FromString(TEXT("DEER WARDEN")));
+		DeerPortraitLabel->SetFont(Font("Bold", 10));
+		DeerPortraitLabel->SetColorAndOpacity(FSlateColor(GoldBright));
+		DeerPortraitLabel->SetJustification(ETextJustify::Center);
+		if (UOverlaySlot* OS = POv->AddChildToOverlay(DeerPortraitLabel)) { OS->SetHorizontalAlignment(HAlign_Fill); OS->SetVerticalAlignment(VAlign_Bottom); }
+		DeerPortraitBtn->AddChild(PSize);
+	}
 	DeerPortraitBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleSelectDeer);
 	HeroCardDeerBorder->AddChild(DeerPortraitBtn);
 	if (UHorizontalBoxSlot* HS = HeroRow->AddChildToHorizontalBox(HeroCardDeerBorder)) { HS->SetPadding(FMargin(4.f, 0.f)); HS->SetVerticalAlignment(VAlign_Center); }
@@ -346,11 +438,11 @@ void UEdenClassMenuWidget::BuildTree()
 	UTextBlock* T3 = nullptr; UTextBlock* S3 = nullptr;
 	UTextBlock* T4 = nullptr; UTextBlock* S4 = nullptr;
 
-	ResumeCardBtn = MakeActionCard(TEXT("RESUME\nADVENTURE"), TEXT("Return to Eden"), true, T1, S1);
+	ResumeCardBtn = MakeActionCard(TEXT("RESUME\nADVENTURE"), TEXT("Return to Eden"), true, TEXT("card_resume.png"), T1, S1);
 	ResumeCardTitle = T1; ResumeCardSub = S1;
-	UButton* CampBtn = MakeActionCard(TEXT("CAMPFIRE"), TEXT("REST & RESUPPLY"), false, T2, S2);
-	UButton* SancBtn = MakeActionCard(TEXT("RETURN TO\nLIVING CANOPY"), TEXT("SANCTUARY"), false, T3, S3);
-	UButton* SessBtn = MakeActionCard(TEXT("GAME SESSION"), TEXT("CONTROLS & OPTIONS"), false, T4, S4);
+	UButton* CampBtn = MakeActionCard(TEXT("CAMPFIRE"), TEXT("REST & RESUPPLY"), false, TEXT("card_campfire.png"), T2, S2);
+	UButton* SancBtn = MakeActionCard(TEXT("RETURN TO\nLIVING CANOPY"), TEXT("SANCTUARY"), false, TEXT("card_sanctuary.png"), T3, S3);
+	UButton* SessBtn = MakeActionCard(TEXT("GAME SESSION"), TEXT("CONTROLS & OPTIONS"), false, TEXT("card_session.png"), T4, S4);
 
 	ResumeCardBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleResumeAdventure);
 	CampBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleCampfireRest);
@@ -485,12 +577,12 @@ void UEdenClassMenuWidget::Refresh()
 	const bool bOwl = IsOwlActive();
 	const FLinearColor ActiveAccent = bOwl ? OwlAccent : DeerAccent;
 
-	// Dynamic frame & portrait highlight depending on selected character
+	// Dynamic translucent frame & portrait highlight depending on selected character
 	if (MainFrameBorder)
 	{
 		const FLinearColor FrameBg = bOwl
-			? FLinearColor(0.036f, 0.028f, 0.065f, 0.96f)
-			: FLinearColor(0.026f, 0.042f, 0.038f, 0.96f);
+			? FLinearColor(0.036f, 0.025f, 0.070f, 0.82f)
+			: FLinearColor(0.022f, 0.038f, 0.034f, 0.82f);
 		MainFrameBorder->SetBrush(Rounded(FrameBg, bOwl ? OwlAccent : GoldTrim, 2.2f, 14.f));
 	}
 	if (HeroCardOwlBorder)

@@ -177,6 +177,22 @@ void AEdenHUD::BeginPlay()
 			InputComponent->BindKey(EKeys::Subtract, IE_Pressed, this, &AEdenHUD::ZoomOut);
 			// Rotate-with-camera toggle for testing (spec: "a later option").
 			InputComponent->BindKey(EKeys::Backslash, IE_Pressed, this, &AEdenHUD::ToggleOrientation);
+
+			// D-Pad + 2/3/4 Weapon/Class/Element/Hero quick-switch bindings
+			InputComponent->BindKey(EKeys::Gamepad_DPad_Left,  IE_Pressed, this, &AEdenHUD::HandleDPadLeft);
+			InputComponent->BindKey(EKeys::Two,                IE_Pressed, this, &AEdenHUD::HandleDPadLeft);
+			InputComponent->BindKey(EKeys::Gamepad_DPad_Right, IE_Pressed, this, &AEdenHUD::HandleDPadRight);
+			InputComponent->BindKey(EKeys::Three,              IE_Pressed, this, &AEdenHUD::HandleDPadRight);
+			InputComponent->BindKey(EKeys::Gamepad_DPad_Down,  IE_Pressed, this, &AEdenHUD::HandleDPadDown);
+			InputComponent->BindKey(EKeys::Four,               IE_Pressed, this, &AEdenHUD::HandleDPadDown);
+		}
+	}
+
+	if (UGameInstance* GI = GetGameInstance())
+	{
+		if (UEdenInputBindingsSubsystem* BindSub = GI->GetSubsystem<UEdenInputBindingsSubsystem>())
+		{
+			BarActionHandle = BindSub->OnActionPressed.AddUObject(this, &AEdenHUD::HandleBarActionInput);
 		}
 	}
 }
@@ -191,6 +207,17 @@ void AEdenHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		FTSTicker::GetCoreTicker().RemoveTicker(MenuTickerHandle);
 		MenuTickerHandle.Reset();
+	}
+	if (BarActionHandle.IsValid())
+	{
+		if (UGameInstance* GI = GetGameInstance())
+		{
+			if (UEdenInputBindingsSubsystem* BindSub = GI->GetSubsystem<UEdenInputBindingsSubsystem>())
+			{
+				BindSub->OnActionPressed.Remove(BarActionHandle);
+			}
+		}
+		BarActionHandle.Reset();
 	}
 	GetWorldTimerManager().ClearTimer(LegacyPollHandle);
 	if (AbilityBar) { AbilityBar->RemoveFromParent(); }
@@ -435,13 +462,14 @@ void AEdenHUD::HandleClassMenuClosed()
 		}
 		else
 		{
-			// Resuming adventure -> ensure legacy menu is closed and game is unpaused
+			// Never RemoveFromParent() behind BP_EdenHUD's back (which prevented re-opening on the 2nd press!).
 			SuppressedLegacyMenu->SetVisibility(ESlateVisibility::Collapsed);
-			SuppressedLegacyMenu->RemoveFromParent();
 			if (UWorld* W = GetWorld()) { UGameplayStatics::SetGamePaused(W, false); }
 		}
 		SuppressedLegacyMenu.Reset();
 	}
+	bWasLegacyMenuOpen = false;
+	bShowingLegacySubTab = false;
 	HandleControlsClosed();
 }
 
@@ -735,4 +763,78 @@ void AEdenHUD::EdenDeerUnlockSlashes()
 void AEdenHUD::EdenOpenMenu()
 {
 	OpenClassMenu();
+}
+
+void AEdenHUD::HandleDPadLeft()
+{
+	APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
+	if (!P) { return; }
+	if (P->IsA(AEdenOwlMageCharacter::StaticClass()))
+	{
+		if (UEnzzoMagicComponent* M = P->FindComponentByClass<UEnzzoMagicComponent>())
+		{
+			const int32 Prev = (static_cast<int32>(M->GetSelectedLabSpell()) + FEnzzoMagicLabConfig::NumSpells - 1) % FEnzzoMagicLabConfig::NumSpells;
+			M->SelectLabSpell(static_cast<EEnzzoMagicLabSpell>(Prev));
+		}
+	}
+	else if (UEdenDeerCombatComponent* DC = P->FindComponentByClass<UEdenDeerCombatComponent>())
+	{
+		DC->CycleCombatClass();
+	}
+}
+
+void AEdenHUD::HandleDPadRight()
+{
+	APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
+	if (!P) { return; }
+	if (P->IsA(AEdenOwlMageCharacter::StaticClass()))
+	{
+		if (UEnzzoMagicComponent* M = P->FindComponentByClass<UEnzzoMagicComponent>())
+		{
+			M->CycleSpell();
+		}
+	}
+	else if (UEdenDeerCombatComponent* DC = P->FindComponentByClass<UEdenDeerCombatComponent>())
+	{
+		DC->CycleElement();
+	}
+}
+
+void AEdenHUD::HandleDPadDown()
+{
+	EdenSwitchHero();
+}
+
+void AEdenHUD::HandleBarActionInput(EEdenBarAction Action)
+{
+	if (Action == EEdenBarAction::Menu)
+	{
+		if (ClassMenuWidget && ClassMenuWidget->IsInViewport())
+		{
+			ClassMenuWidget->Close();
+		}
+		else
+		{
+			OpenClassMenu();
+		}
+		return;
+	}
+
+	APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
+	if (!P || P->IsA(AEdenOwlMageCharacter::StaticClass())) { return; }
+
+	UEdenDeerCombatComponent* DC = P->FindComponentByClass<UEdenDeerCombatComponent>();
+	if (!DC || DC->GetActiveClass() == EEdenDeerClass::Archer) { return; }
+
+	if (Action == EEdenBarAction::Volley)
+	{
+		DC->CastSlashAbility(EEdenSlashAbility::ArcSlash);
+	}
+	else if (Action == EEdenBarAction::Pierce)
+	{
+		if (!DC->CastSlashAbility(EEdenSlashAbility::SpatialCleave))
+		{
+			DC->CastSlashAbility(EEdenSlashAbility::ArcSlash);
+		}
+	}
 }

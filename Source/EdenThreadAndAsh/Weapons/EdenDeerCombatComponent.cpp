@@ -6,7 +6,7 @@
 #include "Magic/EnzzoMagicStatusComponent.h"
 #include "Magic/EdenMagicVfxActor.h"
 #include "Animation/AnimInstance.h"
-#include "Animation/AnimSequenceBase.h"
+#include "Animation/AnimMontage.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/OverlapResult.h"
@@ -34,16 +34,16 @@ UEdenDeerCombatComponent::UEdenDeerCombatComponent()
 	if (GA.Succeeded()) { GatherVfx = GA.Object; }
 	if (GV.Succeeded()) { GravityVfx = GV.Object; }
 
-	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> MC1(TEXT("/Game/Characters/DeerArcher/Animations/Combat/Anim_DeerArcher_Melee_Combo1.Anim_DeerArcher_Melee_Combo1"));
-	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> MC2(TEXT("/Game/Characters/DeerArcher/Animations/Combat/Anim_DeerArcher_Melee_Combo2.Anim_DeerArcher_Melee_Combo2"));
-	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> S1H(TEXT("/Game/Characters/DeerArcher/Animations/Combat/Anim_DeerArcher_Magic_1HAttack.Anim_DeerArcher_Magic_1HAttack"));
-	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> S2H1(TEXT("/Game/Characters/DeerArcher/Animations/Combat/Anim_DeerArcher_Magic_2HAttack1.Anim_DeerArcher_Magic_2HAttack1"));
-	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> S2H2(TEXT("/Game/Characters/DeerArcher/Animations/Combat/Anim_DeerArcher_Magic_2HAttack2.Anim_DeerArcher_Magic_2HAttack2"));
-	if (MC1.Succeeded())  { MeleeCombo1Anim = MC1.Object; }
-	if (MC2.Succeeded())  { MeleeCombo2Anim = MC2.Object; }
-	if (S1H.Succeeded())  { Slash1HAnim = S1H.Object; }
-	if (S2H1.Succeeded()) { Slash2HAnim1 = S2H1.Object; }
-	if (S2H2.Succeeded()) { Slash2HAnim2 = S2H2.Object; }
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MC1(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Melee_Combo1.AM_DeerArcher_Melee_Combo1"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MC2(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Melee_Combo2.AM_DeerArcher_Melee_Combo2"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> S1H(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Magic_1HAttack.AM_DeerArcher_Magic_1HAttack"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> S2H(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Magic_2HCast.AM_DeerArcher_Magic_2HCast"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> SAR(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Magic_AreaAttack.AM_DeerArcher_Magic_AreaAttack"));
+	if (MC1.Succeeded()) { MeleeCombo1Montage = MC1.Object; }
+	if (MC2.Succeeded()) { MeleeCombo2Montage = MC2.Object; }
+	if (S1H.Succeeded()) { Slash1HMontage = S1H.Object; }
+	if (S2H.Succeeded()) { Slash2HMontage = S2H.Object; }
+	if (SAR.Succeeded()) { SlashAreaMontage = SAR.Object; }
 }
 
 void UEdenDeerCombatComponent::BeginPlay()
@@ -96,18 +96,12 @@ void UEdenDeerCombatComponent::EnsureWeaponVisuals()
 	DaggerLeftMesh  = MakeWeapon(TEXT("DeerDaggerLeft"),  LeftSocket,  bHasSockets ? FVector(0.f, 6.f, 0.f) : FVector(34.f, -30.f, 8.f), FRotator(25.f, 0.f, 0.f), FVector(0.55f));
 }
 
-void UEdenDeerCombatComponent::PlayDeerCombatAnim(UAnimSequenceBase* Anim, float PlayRate)
+void UEdenDeerCombatComponent::PlayDeerCombatMontage(UAnimMontage* Montage, float PlayRate)
 {
-	if (!Anim) { return; }
+	if (!Montage) { return; }
 	if (ACharacter* Char = Cast<ACharacter>(GetOwner()))
 	{
-		if (USkeletalMeshComponent* Mesh = Char->GetMesh())
-		{
-			if (UAnimInstance* AnimInst = Mesh->GetAnimInstance())
-			{
-				AnimInst->PlaySlotAnimationAsDynamicMontage(Anim, TEXT("DefaultSlot"), 0.08f, 0.15f, PlayRate);
-			}
-		}
+		Char->PlayAnimMontage(Montage, PlayRate);
 	}
 }
 
@@ -250,8 +244,8 @@ bool UEdenDeerCombatComponent::PerformMeleeStrike()
 	LastMeleeTime = Now;
 	bDualWieldOffhandToggle = !bDualWieldOffhandToggle;
 
-	// Play real DeerArcher melee combo animation (faster for Dual Daggers, deliberate for Sword)
-	PlayDeerCombatAnim(bDualWieldOffhandToggle ? MeleeCombo1Anim.Get() : MeleeCombo2Anim.Get(), bIsSword ? 1.0f : 1.45f);
+	// Play authored DeerArcher melee combo montage (faster for Dual Daggers, deliberate for Sword)
+	PlayDeerCombatMontage(bDualWieldOffhandToggle ? MeleeCombo1Montage.Get() : MeleeCombo2Montage.Get(), bIsSword ? 1.05f : 1.45f);
 
 	const FVector Dir = GetAimDirection();
 	const float RangeCm = bIsSword ? 270.0f : 200.0f;
@@ -451,9 +445,9 @@ bool UEdenDeerCombatComponent::CastSlashAbility(EEdenSlashAbility Ability)
 	if (AEdenSlashActor* Slash = World->SpawnActor<AEdenSlashActor>(AEdenSlashActor::StaticClass(), SpawnLoc, Dir.Rotation(), SpawnParams))
 	{
 		Slash->ConfigureSlash(Ability, Dir, Deer->GetController());
-		UAnimSequenceBase* SlashAnim = (Ability == EEdenSlashAbility::ArcSlash) ? Slash1HAnim.Get()
-			: (Ability == EEdenSlashAbility::SpatialCleave ? Slash2HAnim1.Get() : Slash2HAnim2.Get());
-		PlayDeerCombatAnim(SlashAnim, 1.15f);
+		UAnimMontage* SlashMontage = (Ability == EEdenSlashAbility::ArcSlash) ? Slash1HMontage.Get()
+			: (Ability == EEdenSlashAbility::SpatialCleave ? Slash2HMontage.Get() : SlashAreaMontage.Get());
+		PlayDeerCombatMontage(SlashMontage, 1.15f);
 		AddSlashXP(15);
 		return true;
 	}

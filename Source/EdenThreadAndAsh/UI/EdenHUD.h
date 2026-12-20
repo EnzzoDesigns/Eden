@@ -18,6 +18,7 @@ class UEdenControlsWidget;
 class UEdenMagicHudWidget;
 class UEdenClassMenuWidget;
 class UUserWidget;
+enum class EEdenBarAction : uint8;
 
 UCLASS()
 class EDENTHREADANDASH_API AEdenHUD : public AHUD
@@ -119,6 +120,10 @@ private:
 	void ZoomIn();
 	void ZoomOut();
 	void ToggleOrientation();
+	void HandleDPadLeft();
+	void HandleDPadRight();
+	void HandleDPadDown();
+	void HandleBarActionInput(EEdenBarAction Action);
 
 	UPROPERTY(Transient) TObjectPtr<UEdenMinimapWidget> MinimapWidget;
 	UPROPERTY(Transient) TObjectPtr<UEdenQuestLineWidget> QuestLineWidget;
@@ -143,6 +148,7 @@ private:
 	TArray<TWeakObjectPtr<UUserWidget>> InjectedMenus;
 	FTimerHandle LegacyPollHandle;
 	FTSTicker::FDelegateHandle MenuTickerHandle;
+	FDelegateHandle BarActionHandle;
 	TWeakObjectPtr<UUserWidget> SuppressedLegacyMenu;
 	bool bCursorBeforeControls = false;
 	bool bLoggedLegacyHidden = false;

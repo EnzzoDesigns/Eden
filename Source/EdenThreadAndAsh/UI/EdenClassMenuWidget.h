@@ -11,6 +11,8 @@
 
 class UBorder;
 class UButton;
+class UImage;
+class UTexture2D;
 class UTextBlock;
 class UHorizontalBox;
 class UEdenDeerCombatComponent;
@@ -41,7 +43,8 @@ protected:
 private:
 	void BuildTree();
 	UButton* MakeStyledButton(const FString& Label, int32 FontSize, const FLinearColor& Fill, const FLinearColor& Outline, UTextBlock*& OutText, FMargin Pad = FMargin(10.f, 6.f));
-	UButton* MakeActionCard(const FString& Title, const FString& Subtitle, bool bPrimary, UTextBlock*& OutTitle, UTextBlock*& OutSub);
+	UButton* MakeActionCard(const FString& Title, const FString& Subtitle, bool bPrimary, const FString& ArtFile, UTextBlock*& OutTitle, UTextBlock*& OutSub);
+	UTexture2D* LoadMenuTexture(const FString& FileName);
 	void StyleToggleButton(UButton* Btn, UTextBlock* Txt, bool bSelected, const FLinearColor& Accent) const;
 	bool ForwardToLegacyButton(const TArray<FString>& Keywords);
 	void SwitchToLegacyTab(const TArray<FString>& TabKeywords);
@@ -101,6 +104,7 @@ private:
 	TWeakObjectPtr<UUserWidget> LinkedLegacyMenu;
 
 	// Dynamic theme containers
+	UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> LoadedArtTextures;
 	UPROPERTY(Transient) TObjectPtr<UBorder> MainFrameBorder;
 	UPROPERTY(Transient) TObjectPtr<UBorder> HeroCardOwlBorder;
 	UPROPERTY(Transient) TObjectPtr<UBorder> HeroCardDeerBorder;
