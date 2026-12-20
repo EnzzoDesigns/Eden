@@ -368,6 +368,7 @@ void AEdenHUD::OpenClassMenu()
 		if (!ClassMenuWidget) { return; }
 		ClassMenuWidget->OnClosed.AddUObject(this, &AEdenHUD::HandleClassMenuClosed);
 	}
+	ClassMenuWidget->SetLinkedLegacyMenu(FindOpenMenu());
 	if (!ClassMenuWidget->IsInViewport())
 	{
 		bCursorBeforeControls = PC->bShowMouseCursor;

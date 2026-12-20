@@ -3,6 +3,7 @@
 #include "Characters/EdenPlayerCharacter.h"
 #include "Characters/EdenOwlMageCharacter.h"
 #include "Weapons/EdenDeerCombatComponent.h"
+#include "Magic/EnzzoMagicComponent.h"
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
@@ -12,17 +13,25 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/SizeBox.h"
+#include "Components/Spacer.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "GameFramework/PlayerController.h"
 #include "Styling/CoreStyle.h"
 
-namespace EdenClsStyle
+namespace EdenWardenStyle
 {
-	static const FLinearColor Gold(1.00f, 0.80f, 0.36f, 1.f);
-	static const FLinearColor Cream(0.98f, 0.94f, 0.84f, 1.f);
-	static const FLinearColor Muted(0.78f, 0.72f, 0.60f, 1.f);
+	static const FLinearColor GoldBright(1.00f, 0.82f, 0.36f, 1.0f);
+	static const FLinearColor GoldTrim(0.76f, 0.57f, 0.24f, 1.0f);
+	static const FLinearColor Cream(0.98f, 0.94f, 0.84f, 1.0f);
+	static const FLinearColor Muted(0.76f, 0.72f, 0.62f, 1.0f);
+	static const FLinearColor ObsidianBg(0.032f, 0.036f, 0.055f, 0.96f);
+	static const FLinearColor CardDark(0.055f, 0.060f, 0.090f, 0.95f);
+	static const FLinearColor EmeraldFill(0.06f, 0.24f, 0.14f, 0.96f);
+	static const FLinearColor OwlAccent(0.68f, 0.48f, 1.00f, 1.0f);
+	static const FLinearColor DeerAccent(0.35f, 0.85f, 0.52f, 1.0f);
+
 	static FSlateBrush Rounded(const FLinearColor& Fill, const FLinearColor& Outline, float Width, float Radius)
 	{
 		return FSlateRoundedBoxBrush(Fill, Radius, Outline, Width);
@@ -45,16 +54,16 @@ TSharedRef<SWidget> UEdenClassMenuWidget::RebuildWidget()
 	return Super::RebuildWidget();
 }
 
-UButton* UEdenClassMenuWidget::MakeButton(const FString& Label, int32 FontSize, TObjectPtr<UTextBlock>& OutText)
+UButton* UEdenClassMenuWidget::MakeStyledButton(const FString& Label, int32 FontSize, const FLinearColor& Fill, const FLinearColor& Outline, UTextBlock*& OutText, FMargin Pad)
 {
-	using namespace EdenClsStyle;
+	using namespace EdenWardenStyle;
 	UButton* B = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
 	FButtonStyle Style;
-	Style.SetNormal(Rounded(FLinearColor(0.07f, 0.055f, 0.045f, 0.95f), FLinearColor(0.55f, 0.41f, 0.20f, 1.f), 1.5f, 8.f));
-	Style.SetHovered(Rounded(FLinearColor(0.16f, 0.12f, 0.07f, 0.98f), Gold, 2.f, 8.f));
-	Style.SetPressed(Rounded(FLinearColor(0.24f, 0.17f, 0.08f, 1.f), Gold, 2.f, 8.f));
-	Style.SetNormalPadding(FMargin(10.f, 6.f));
-	Style.SetPressedPadding(FMargin(10.f, 7.f, 10.f, 5.f));
+	Style.SetNormal(Rounded(Fill, Outline, 1.5f, 8.f));
+	Style.SetHovered(Rounded(Fill + FLinearColor(0.09f, 0.08f, 0.06f, 0.f), GoldBright, 2.2f, 8.f));
+	Style.SetPressed(Rounded(Fill + FLinearColor(0.14f, 0.11f, 0.06f, 0.f), GoldBright, 2.2f, 8.f));
+	Style.SetNormalPadding(Pad);
+	Style.SetPressedPadding(FMargin(Pad.Left, Pad.Top + 1.f, Pad.Right, FMath::Max(0.f, Pad.Bottom - 1.f)));
 	B->SetStyle(Style);
 
 	UTextBlock* T = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
@@ -67,44 +76,101 @@ UButton* UEdenClassMenuWidget::MakeButton(const FString& Label, int32 FontSize, 
 	return B;
 }
 
+UButton* UEdenClassMenuWidget::MakeActionCard(const FString& Title, const FString& Subtitle, bool bPrimary, UTextBlock*& OutTitle, UTextBlock*& OutSub)
+{
+	using namespace EdenWardenStyle;
+	UButton* B = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass());
+	FButtonStyle Style;
+	const FLinearColor BorderCol = bPrimary ? GoldBright : GoldTrim;
+	const float BorderW = bPrimary ? 2.6f : 1.5f;
+	const FLinearColor FillCol = bPrimary ? FLinearColor(0.11f, 0.08f, 0.045f, 0.96f) : CardDark;
+	Style.SetNormal(Rounded(FillCol, BorderCol, BorderW, 10.f));
+	Style.SetHovered(Rounded(FLinearColor(0.16f, 0.12f, 0.07f, 0.98f), GoldBright, 2.8f, 10.f));
+	Style.SetPressed(Rounded(FLinearColor(0.22f, 0.16f, 0.08f, 1.0f), GoldBright, 2.8f, 10.f));
+	Style.SetNormalPadding(FMargin(12.f, 22.f));
+	Style.SetPressedPadding(FMargin(12.f, 23.f, 12.f, 21.f));
+	B->SetStyle(Style);
+
+	UVerticalBox* VB = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+	UTextBlock* T1 = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+	T1->SetText(FText::FromString(Title));
+	T1->SetFont(Font("Bold", 14));
+	T1->SetColorAndOpacity(FSlateColor(bPrimary ? GoldBright : Cream));
+	T1->SetJustification(ETextJustify::Center);
+	T1->SetAutoWrapText(true);
+	if (UVerticalBoxSlot* S1 = VB->AddChildToVerticalBox(T1)) { S1->SetPadding(FMargin(0.f, 0.f, 0.f, 4.f)); }
+
+	UTextBlock* T2 = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+	T2->SetText(FText::FromString(Subtitle));
+	T2->SetFont(Font("Regular", 10));
+	T2->SetColorAndOpacity(FSlateColor(Muted));
+	T2->SetJustification(ETextJustify::Center);
+	T2->SetAutoWrapText(true);
+	VB->AddChildToVerticalBox(T2);
+
+	B->AddChild(VB);
+	OutTitle = T1;
+	OutSub = T2;
+	return B;
+}
+
 void UEdenClassMenuWidget::BuildTree()
 {
-	using namespace EdenClsStyle;
+	using namespace EdenWardenStyle;
 
-	UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("ClassMenuRoot"));
+	UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("WardenMenuRoot"));
 	WidgetTree->RootWidget = Root;
 
-	UBorder* Dim = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Dim"));
-	Dim->SetBrushColor(FLinearColor(0.f, 0.f, 0.f, 0.62f));
+	// Atmospheric dark scrim behind menu
+	UBorder* Dim = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BackdropDim"));
+	Dim->SetBrushColor(FLinearColor(0.015f, 0.018f, 0.032f, 0.80f));
 	if (UCanvasPanelSlot* S = Root->AddChildToCanvas(Dim))
 	{
 		S->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
 		S->SetOffsets(FMargin(0.f));
 	}
 
-	USizeBox* PanelSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("PanelSize"));
-	PanelSize->SetWidthOverride(780.f);
-	if (UCanvasPanelSlot* S = Root->AddChildToCanvas(PanelSize))
+	// Top-right || PAUSED pill badge
+	UBorder* PausedBadge = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("PausedBadge"));
+	PausedBadge->SetBrush(Rounded(FLinearColor(0.03f, 0.035f, 0.055f, 0.92f), GoldTrim, 1.5f, 6.f));
+	PausedBadge->SetPadding(FMargin(16.f, 7.f));
+	UTextBlock* PausedTxt = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+	PausedTxt->SetText(FText::FromString(TEXT("||  PAUSED")));
+	PausedTxt->SetFont(Font("Bold", 13));
+	PausedTxt->SetColorAndOpacity(FSlateColor(Cream));
+	PausedBadge->AddChild(PausedTxt);
+	if (UCanvasPanelSlot* S = Root->AddChildToCanvas(PausedBadge))
+	{
+		S->SetAnchors(FAnchors(1.f, 0.f));
+		S->SetAlignment(FVector2D(1.f, 0.f));
+		S->SetPosition(FVector2D(-24.f, 18.f));
+		S->SetAutoSize(true);
+	}
+
+	// Centered main Warden container
+	USizeBox* CenterBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("CenterBox"));
+	CenterBox->SetWidthOverride(1080.f);
+	if (UCanvasPanelSlot* S = Root->AddChildToCanvas(CenterBox))
 	{
 		S->SetAnchors(FAnchors(0.5f, 0.5f));
 		S->SetAlignment(FVector2D(0.5f, 0.5f));
 		S->SetAutoSize(true);
 	}
 
-	UBorder* Panel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Panel"));
-	Panel->SetBrush(Rounded(FLinearColor(0.035f, 0.028f, 0.022f, 0.97f), FLinearColor(0.72f, 0.53f, 0.24f, 1.f), 2.f, 14.f));
-	Panel->SetPadding(FMargin(28.f, 22.f));
-	PanelSize->AddChild(Panel);
+	MainFrameBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("MainFrame"));
+	MainFrameBorder->SetBrush(Rounded(ObsidianBg, GoldTrim, 2.f, 14.f));
+	MainFrameBorder->SetPadding(FMargin(26.f, 18.f));
+	CenterBox->AddChild(MainFrameBorder);
 
-	UVerticalBox* VB = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Rows"));
-	Panel->SetContent(VB);
+	UVerticalBox* VB = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("MainColumn"));
+	MainFrameBorder->SetContent(VB);
 
-	auto AddText = [&](const FString& S, const char* Style, int32 Size, const FLinearColor& C, FMargin Pad) -> UTextBlock*
+	auto AddCenteredText = [&](const FString& Text, const char* Style, int32 Size, const FLinearColor& Col, FMargin Pad) -> UTextBlock*
 	{
 		UTextBlock* T = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-		T->SetText(FText::FromString(S));
+		T->SetText(FText::FromString(Text));
 		T->SetFont(Font(Style, Size));
-		T->SetColorAndOpacity(FSlateColor(C));
+		T->SetColorAndOpacity(FSlateColor(Col));
 		T->SetJustification(ETextJustify::Center);
 		T->SetAutoWrapText(true);
 		if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(T))
@@ -115,82 +181,239 @@ void UEdenClassMenuWidget::BuildTree()
 		return T;
 	};
 
-	AddText(TEXT("CLASS & MASTERY"), "Bold", 24, Gold, FMargin(0.f, 0.f, 0.f, 4.f));
-	AddText(TEXT("Switch the Deer's combat class and elemental weapon channel, or swap to the Owl Mage."), "Regular", 12, Muted, FMargin(0.f, 0.f, 0.f, 14.f));
+	// Emblem Header
+	AddCenteredText(TEXT("EDEN"), "Bold", 28, GoldBright, FMargin(0.f, 0.f, 0.f, 0.f));
+	AddCenteredText(TEXT("THREAD & ASH"), "Bold", 11, GoldTrim, FMargin(0.f, 0.f, 0.f, 12.f));
 
-	// Hero party switcher
-	HeroSwitchBtn = MakeButton(TEXT("SWITCH HERO"), 13, HeroSwitchLabel);
-	HeroSwitchBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleSwitchHero);
-	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(HeroSwitchBtn))
+	// Top Tab Bar: CHARACTER | INVENTORY | SKILLS & MAGIC | FAST TRAVEL | QUESTS | CONTROLS | SETTINGS
+	UHorizontalBox* TabBar = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("TopTabBar"));
+	auto AddTab = [&](const FString& Name, bool bActive) -> UButton*
 	{
-		VS->SetPadding(FMargin(80.f, 0.f, 80.f, 14.f));
+		UTextBlock* L = nullptr;
+		UButton* B = MakeStyledButton(Name, 11, bActive ? FLinearColor(0.18f, 0.13f, 0.05f, 0.98f) : CardDark, bActive ? GoldBright : GoldTrim, L, FMargin(8.f, 7.f));
+		if (bActive && L) { L->SetColorAndOpacity(FSlateColor(GoldBright)); }
+		if (UHorizontalBoxSlot* HS = TabBar->AddChildToHorizontalBox(B))
+		{
+			HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			HS->SetPadding(FMargin(4.f, 0.f));
+		}
+		return B;
+	};
+	AddTab(TEXT("CHARACTER"), true)->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleTabCharacter);
+	AddTab(TEXT("INVENTORY"), false)->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleTabInventory);
+	AddTab(TEXT("SKILLS & MAGIC"), false)->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleTabSkillsMagic);
+	AddTab(TEXT("FAST TRAVEL"), false)->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleTabFastTravel);
+	AddTab(TEXT("QUESTS"), false)->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleTabQuests);
+	AddTab(TEXT("CONTROLS"), false)->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleTabControls);
+	AddTab(TEXT("SETTINGS"), false)->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleTabSettings);
+
+	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(TabBar))
+	{
+		VS->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
 		VS->SetHorizontalAlignment(HAlign_Fill);
 	}
 
-	// Deer combat classes
-	AddText(TEXT("DEER COMBAT CLASS"), "Bold", 12, Muted, FMargin(0.f, 0.f, 0.f, 6.f));
-	UHorizontalBox* ClassRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-	ArcherBtn = MakeButton(TEXT("ARCHER"), 14, ArcherLabel);
-	DaggerBtn = MakeButton(TEXT("DAGGER FIGHTER"), 14, DaggerLabel);
-	SwordBtn  = MakeButton(TEXT("SWORD FIGHTER"), 14, SwordLabel);
+	// Section header: WARDEN CHARACTER & EXPEDITION STATUS
+	AddCenteredText(TEXT("WARDEN CHARACTER & EXPEDITION STATUS"), "Bold", 11, GoldTrim, FMargin(0.f, 0.f, 0.f, 6.f));
+
+	// Character Portrait Switcher + Live Expedition Status Row
+	UHorizontalBox* HeroRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HeroRow"));
+
+	UTextBlock* PrevLbl = nullptr;
+	UButton* PrevBtn = MakeStyledButton(TEXT("<"), 16, CardDark, GoldTrim, PrevLbl, FMargin(10.f, 18.f));
+	PrevBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandlePrevNextHero);
+	if (UHorizontalBoxSlot* HS = HeroRow->AddChildToHorizontalBox(PrevBtn)) { HS->SetVerticalAlignment(VAlign_Center); HS->SetPadding(FMargin(0.f, 0.f, 6.f, 0.f)); }
+
+	HeroCardOwlBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+	HeroCardOwlBorder->SetPadding(FMargin(2.f));
+	UTextBlock* OwlLblTmp = nullptr;
+	OwlPortraitBtn = MakeStyledButton(TEXT("OWL WARDEN\nARCANE MAGE"), 11, FLinearColor(0.11f, 0.07f, 0.22f, 0.96f), OwlAccent, OwlLblTmp, FMargin(14.f, 16.f));
+	OwlPortraitLabel = OwlLblTmp;
+	OwlPortraitBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleSelectOwl);
+	HeroCardOwlBorder->AddChild(OwlPortraitBtn);
+	if (UHorizontalBoxSlot* HS = HeroRow->AddChildToHorizontalBox(HeroCardOwlBorder)) { HS->SetPadding(FMargin(4.f, 0.f)); HS->SetVerticalAlignment(VAlign_Center); }
+
+	HeroCardDeerBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+	HeroCardDeerBorder->SetPadding(FMargin(2.f));
+	UTextBlock* DeerLblTmp = nullptr;
+	DeerPortraitBtn = MakeStyledButton(TEXT("DEER WARDEN\nWEAPON MASTER"), 11, FLinearColor(0.06f, 0.16f, 0.10f, 0.96f), DeerAccent, DeerLblTmp, FMargin(14.f, 16.f));
+	DeerPortraitLabel = DeerLblTmp;
+	DeerPortraitBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleSelectDeer);
+	HeroCardDeerBorder->AddChild(DeerPortraitBtn);
+	if (UHorizontalBoxSlot* HS = HeroRow->AddChildToHorizontalBox(HeroCardDeerBorder)) { HS->SetPadding(FMargin(4.f, 0.f)); HS->SetVerticalAlignment(VAlign_Center); }
+
+	UTextBlock* NextLbl = nullptr;
+	UButton* NextBtn = MakeStyledButton(TEXT(">"), 16, CardDark, GoldTrim, NextLbl, FMargin(10.f, 18.f));
+	NextBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandlePrevNextHero);
+	if (UHorizontalBoxSlot* HS = HeroRow->AddChildToHorizontalBox(NextBtn)) { HS->SetVerticalAlignment(VAlign_Center); HS->SetPadding(FMargin(6.f, 0.f, 14.f, 0.f)); }
+
+	// Right-side live character stats block
+	UVerticalBox* StatsCol = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass());
+	HeroTitleText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+	HeroTitleText->SetFont(Font("Bold", 15));
+	HeroTitleText->SetColorAndOpacity(FSlateColor(GoldBright));
+	StatsCol->AddChildToVerticalBox(HeroTitleText);
+
+	HeroStatsLine1 = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+	HeroStatsLine1->SetFont(Font("Bold", 12));
+	HeroStatsLine1->SetColorAndOpacity(FSlateColor(Cream));
+	if (UVerticalBoxSlot* S = StatsCol->AddChildToVerticalBox(HeroStatsLine1)) { S->SetPadding(FMargin(0.f, 4.f, 0.f, 2.f)); }
+
+	HeroStatsLine2 = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+	HeroStatsLine2->SetFont(Font("Regular", 11));
+	HeroStatsLine2->SetColorAndOpacity(FSlateColor(Muted));
+	StatsCol->AddChildToVerticalBox(HeroStatsLine2);
+
+	if (UHorizontalBoxSlot* HS = HeroRow->AddChildToHorizontalBox(StatsCol))
+	{
+		HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		HS->SetVerticalAlignment(VAlign_Center);
+	}
+	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(HeroRow))
+	{
+		VS->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
+		VS->SetHorizontalAlignment(HAlign_Fill);
+	}
+
+	// Context-sensitive Loadout Row: DEER Classes & Elements (shown when Deer selected)
+	DeerClassRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+	UTextBlock* AL = nullptr; UTextBlock* DL = nullptr; UTextBlock* SL = nullptr;
+	ArcherBtn = MakeStyledButton(TEXT("ARCHER"), 11, CardDark, GoldTrim, AL, FMargin(8.f, 5.f));
+	DaggerBtn = MakeStyledButton(TEXT("DAGGER FIGHTER"), 11, CardDark, GoldTrim, DL, FMargin(8.f, 5.f));
+	SwordBtn  = MakeStyledButton(TEXT("SWORD FIGHTER"), 11, CardDark, GoldTrim, SL, FMargin(8.f, 5.f));
+	ArcherLabel = AL; DaggerLabel = DL; SwordLabel = SL;
 	ArcherBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandlePickArcher);
 	DaggerBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandlePickDagger);
 	SwordBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandlePickSword);
 	for (UButton* B : { ArcherBtn.Get(), DaggerBtn.Get(), SwordBtn.Get() })
 	{
-		if (UHorizontalBoxSlot* HS = ClassRow->AddChildToHorizontalBox(B))
-		{
-			HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-			HS->SetPadding(FMargin(6.f, 0.f));
-		}
-	}
-	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(ClassRow))
-	{
-		VS->SetPadding(FMargin(0.f, 0.f, 0.f, 14.f));
-		VS->SetHorizontalAlignment(HAlign_Fill);
-	}
-
-	// Weapon elements
-	AddText(TEXT("WEAPON ELEMENT CHANNEL"), "Bold", 12, Muted, FMargin(0.f, 0.f, 0.f, 6.f));
-	UHorizontalBox* ElemRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
-	const TCHAR* ElemNames[6] = { TEXT("NONE"), TEXT("FIRE"), TEXT("ICE"), TEXT("LIGHTNING"), TEXT("LIGHT"), TEXT("EARTH") };
-	ElemButtons.Reset();
-	ElemLabels.Reset();
-	for (int32 i = 0; i < 6; ++i)
-	{
-		TObjectPtr<UTextBlock> L = nullptr;
-		UButton* B = MakeButton(ElemNames[i], 11, L);
-		ElemButtons.Add(B);
-		ElemLabels.Add(L);
-		if (UHorizontalBoxSlot* HS = ElemRow->AddChildToHorizontalBox(B))
+		if (UHorizontalBoxSlot* HS = DeerClassRow->AddChildToHorizontalBox(B))
 		{
 			HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 			HS->SetPadding(FMargin(4.f, 0.f));
 		}
 	}
-	ElemButtons[0]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleElemNone);
-	ElemButtons[1]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleElemFire);
-	ElemButtons[2]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleElemIce);
-	ElemButtons[3]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleElemLightning);
-	ElemButtons[4]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleElemLight);
-	ElemButtons[5]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleElemEarth);
+	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(DeerClassRow)) { VS->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f)); VS->SetHorizontalAlignment(HAlign_Fill); }
 
-	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(ElemRow))
+	DeerElementRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+	const TCHAR* ENames[6] = { TEXT("PHYSICAL"), TEXT("FIRE"), TEXT("ICE"), TEXT("LIGHTNING"), TEXT("LIGHT"), TEXT("EARTH") };
+	for (int32 i = 0; i < 6; ++i)
 	{
-		VS->SetPadding(FMargin(0.f, 0.f, 0.f, 14.f));
+		UTextBlock* L = nullptr;
+		UButton* B = MakeStyledButton(ENames[i], 10, CardDark, GoldTrim, L, FMargin(6.f, 4.f));
+		ElemButtons.Add(B); ElemLabels.Add(L);
+		if (UHorizontalBoxSlot* HS = DeerElementRow->AddChildToHorizontalBox(B))
+		{
+			HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			HS->SetPadding(FMargin(3.f, 0.f));
+		}
+	}
+	ElemButtons[0]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleElem0);
+	ElemButtons[1]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleElem1);
+	ElemButtons[2]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleElem2);
+	ElemButtons[3]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleElem3);
+	ElemButtons[4]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleElem4);
+	ElemButtons[5]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleElem5);
+	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(DeerElementRow)) { VS->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f)); VS->SetHorizontalAlignment(HAlign_Fill); }
+
+	// Context-sensitive Loadout Row: OWL 7 Spells (shown when Owl selected)
+	OwlSpellRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
+	const TCHAR* SNames[7] = { TEXT("FIREBOLT"), TEXT("GRAVITY"), TEXT("BLAST"), TEXT("SINGULARITY"), TEXT("WIND"), TEXT("FROST"), TEXT("EXPLOSION") };
+	for (int32 i = 0; i < 7; ++i)
+	{
+		UTextBlock* L = nullptr;
+		UButton* B = MakeStyledButton(SNames[i], 10, CardDark, OwlAccent, L, FMargin(5.f, 5.f));
+		OwlSpellButtons.Add(B); OwlSpellLabels.Add(L);
+		if (UHorizontalBoxSlot* HS = OwlSpellRow->AddChildToHorizontalBox(B))
+		{
+			HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			HS->SetPadding(FMargin(3.f, 0.f));
+		}
+	}
+	OwlSpellButtons[0]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleSpell0);
+	OwlSpellButtons[1]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleSpell1);
+	OwlSpellButtons[2]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleSpell2);
+	OwlSpellButtons[3]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleSpell3);
+	OwlSpellButtons[4]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleSpell4);
+	OwlSpellButtons[5]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleSpell5);
+	OwlSpellButtons[6]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleSpell6);
+	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(OwlSpellRow)) { VS->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f)); VS->SetHorizontalAlignment(HAlign_Fill); }
+
+	// 4 Large Action Cards: RESUME ADVENTURE | CAMPFIRE | RETURN TO SANCTUARY | GAME SESSION
+	UHorizontalBox* CardsRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("ActionCardsRow"));
+	UTextBlock* T1 = nullptr; UTextBlock* S1 = nullptr;
+	UTextBlock* T2 = nullptr; UTextBlock* S2 = nullptr;
+	UTextBlock* T3 = nullptr; UTextBlock* S3 = nullptr;
+	UTextBlock* T4 = nullptr; UTextBlock* S4 = nullptr;
+
+	ResumeCardBtn = MakeActionCard(TEXT("RESUME\nADVENTURE"), TEXT("Return to Eden"), true, T1, S1);
+	ResumeCardTitle = T1; ResumeCardSub = S1;
+	UButton* CampBtn = MakeActionCard(TEXT("CAMPFIRE"), TEXT("REST & RESUPPLY"), false, T2, S2);
+	UButton* SancBtn = MakeActionCard(TEXT("RETURN TO\nLIVING CANOPY"), TEXT("SANCTUARY"), false, T3, S3);
+	UButton* SessBtn = MakeActionCard(TEXT("GAME SESSION"), TEXT("CONTROLS & OPTIONS"), false, T4, S4);
+
+	ResumeCardBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleResumeAdventure);
+	CampBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleCampfireRest);
+	SancBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleReturnSanctuary);
+	SessBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleGameSession);
+
+	for (UButton* Card : { ResumeCardBtn.Get(), CampBtn, SancBtn, SessBtn })
+	{
+		if (UHorizontalBoxSlot* HS = CardsRow->AddChildToHorizontalBox(Card))
+		{
+			HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			HS->SetPadding(FMargin(5.f, 0.f));
+		}
+	}
+	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(CardsRow))
+	{
+		VS->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
 		VS->SetHorizontalAlignment(HAlign_Fill);
 	}
 
-	SlashStatusText = AddText(TEXT(" "), "Bold", 12, Cream, FMargin(0.f, 0.f, 0.f, 8.f));
-	FeedbackText = AddText(TEXT(" "), "Bold", 12, Gold, FMargin(0.f, 0.f, 0.f, 12.f));
-
-	TObjectPtr<UTextBlock> BackLbl = nullptr;
-	BackBtn = MakeButton(TEXT("BACK"), 13, BackLbl);
-	BackBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleBack);
-	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(BackBtn))
+	// Reclaimed Haven — Hub Restoration (3 Emerald Buttons)
+	AddCenteredText(TEXT("RECLAIMED HAVEN  —  HUB RESTORATION (40 Gold Each)"), "Bold", 11, GoldTrim, FMargin(0.f, 0.f, 0.f, 6.f));
+	UHorizontalBox* HubRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HubRow"));
+	UTextBlock* H1 = nullptr; UTextBlock* H2 = nullptr; UTextBlock* H3 = nullptr;
+	UButton* ForgeBtn = MakeStyledButton(TEXT("Restore Forge (+12 ATK)"), 11, EmeraldFill, GoldTrim, H1, FMargin(10.f, 8.f));
+	UButton* ConsBtn  = MakeStyledButton(TEXT("Restore Conservatory (8 Vessel)"), 11, EmeraldFill, GoldTrim, H2, FMargin(10.f, 8.f));
+	UButton* LibBtn   = MakeStyledButton(TEXT("Restore Library (+15 ATK)"), 11, EmeraldFill, GoldTrim, H3, FMargin(10.f, 8.f));
+	ForgeBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleRestoreForge);
+	ConsBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleRestoreConservatory);
+	LibBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleRestoreLibrary);
+	for (UButton* HB : { ForgeBtn, ConsBtn, LibBtn })
 	{
-		VS->SetHorizontalAlignment(HAlign_Center);
+		if (UHorizontalBoxSlot* HS = HubRow->AddChildToHorizontalBox(HB))
+		{
+			HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			HS->SetPadding(FMargin(5.f, 0.f));
+		}
 	}
+	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(HubRow))
+	{
+		VS->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
+		VS->SetHorizontalAlignment(HAlign_Fill);
+	}
+
+	// Status bar
+	UBorder* StatusBox = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+	StatusBox->SetBrush(Rounded(FLinearColor(0.03f, 0.03f, 0.045f, 0.92f), GoldTrim, 1.f, 6.f));
+	StatusBox->SetPadding(FMargin(12.f, 6.f));
+	StatusBannerText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+	StatusBannerText->SetText(FText::FromString(TEXT("Ready — Choose any tab above. Press [M] or [Esc] to resume.")));
+	StatusBannerText->SetFont(Font("Regular", 11));
+	StatusBannerText->SetColorAndOpacity(FSlateColor(Cream));
+	StatusBox->AddChild(StatusBannerText);
+	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(StatusBox))
+	{
+		VS->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
+		VS->SetHorizontalAlignment(HAlign_Fill);
+	}
+
+	// Footer controls legend
+	FooterHintsText = AddCenteredText(
+		TEXT("[Start / M] Menu   |   [LT / RMB] Aim   |   [RT / LMB] Shoot   |   [L3 / Shift] Sprint   |   [D-Pad] Weapons"),
+		"Regular", 10, Muted, FMargin(0.f, 2.f, 0.f, 0.f));
 }
 
 void UEdenClassMenuWidget::NativeConstruct()
@@ -198,6 +421,18 @@ void UEdenClassMenuWidget::NativeConstruct()
 	Super::NativeConstruct();
 	SetVisibility(ESlateVisibility::Visible);
 	Refresh();
+}
+
+bool UEdenClassMenuWidget::IsOwlActive() const
+{
+	if (APlayerController* PC = GetOwningPlayer())
+	{
+		if (APawn* P = PC->GetPawn())
+		{
+			return P->IsA(AEdenOwlMageCharacter::StaticClass());
+		}
+	}
+	return false;
 }
 
 UEdenDeerCombatComponent* UEdenClassMenuWidget::ResolveDeerCombat() const
@@ -212,127 +447,365 @@ UEdenDeerCombatComponent* UEdenClassMenuWidget::ResolveDeerCombat() const
 	return nullptr;
 }
 
-void UEdenClassMenuWidget::StyleToggleButton(UButton* Btn, UTextBlock* Txt, bool bSelected) const
+UEnzzoMagicComponent* UEdenClassMenuWidget::ResolveOwlMagic() const
 {
-	using namespace EdenClsStyle;
+	if (APlayerController* PC = GetOwningPlayer())
+	{
+		if (APawn* P = PC->GetPawn())
+		{
+			return P->FindComponentByClass<UEnzzoMagicComponent>();
+		}
+	}
+	return nullptr;
+}
+
+void UEdenClassMenuWidget::StyleToggleButton(UButton* Btn, UTextBlock* Txt, bool bSelected, const FLinearColor& Accent) const
+{
+	using namespace EdenWardenStyle;
 	if (!Btn || !Txt) { return; }
 	FButtonStyle Style = Btn->GetStyle();
 	Style.SetNormal(bSelected
-		? Rounded(FLinearColor(0.24f, 0.17f, 0.08f, 0.98f), Gold, 2.2f, 8.f)
-		: Rounded(FLinearColor(0.07f, 0.055f, 0.045f, 0.95f), FLinearColor(0.55f, 0.41f, 0.20f, 1.f), 1.5f, 8.f));
+		? Rounded(FLinearColor(0.20f, 0.14f, 0.06f, 0.98f), Accent, 2.2f, 8.f)
+		: Rounded(CardDark, GoldTrim, 1.2f, 8.f));
 	Btn->SetStyle(Style);
-	Txt->SetColorAndOpacity(FSlateColor(bSelected ? Gold : Cream));
+	Txt->SetColorAndOpacity(FSlateColor(bSelected ? GoldBright : Cream));
+}
+
+void UEdenClassMenuWidget::SetStatusMessage(const FString& Msg)
+{
+	if (StatusBannerText)
+	{
+		StatusBannerText->SetText(FText::FromString(Msg));
+	}
 }
 
 void UEdenClassMenuWidget::Refresh()
 {
-	APlayerController* PC = GetOwningPlayer();
-	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
-	const bool bIsOwl = Pawn && Pawn->IsA(AEdenOwlMageCharacter::StaticClass());
+	using namespace EdenWardenStyle;
+	const bool bOwl = IsOwlActive();
+	const FLinearColor ActiveAccent = bOwl ? OwlAccent : DeerAccent;
 
-	if (HeroSwitchLabel)
+	// Dynamic frame & portrait highlight depending on selected character
+	if (MainFrameBorder)
 	{
-		HeroSwitchLabel->SetText(FText::FromString(bIsOwl
-			? TEXT("ACTIVE HERO: OWL MAGE   (CLICK TO SWITCH TO DEER)")
-			: TEXT("ACTIVE HERO: DEER WEAPON MASTER   (CLICK TO SWITCH TO OWL MAGE)")));
+		const FLinearColor FrameBg = bOwl
+			? FLinearColor(0.036f, 0.028f, 0.065f, 0.96f)
+			: FLinearColor(0.026f, 0.042f, 0.038f, 0.96f);
+		MainFrameBorder->SetBrush(Rounded(FrameBg, bOwl ? OwlAccent : GoldTrim, 2.2f, 14.f));
+	}
+	if (HeroCardOwlBorder)
+	{
+		HeroCardOwlBorder->SetBrush(Rounded(FLinearColor::Transparent, bOwl ? GoldBright : FLinearColor(0.25f, 0.25f, 0.30f, 0.4f), bOwl ? 3.f : 1.f, 10.f));
+	}
+	if (HeroCardDeerBorder)
+	{
+		HeroCardDeerBorder->SetBrush(Rounded(FLinearColor::Transparent, !bOwl ? GoldBright : FLinearColor(0.25f, 0.25f, 0.30f, 0.4f), !bOwl ? 3.f : 1.f, 10.f));
 	}
 
-	UEdenDeerCombatComponent* DC = ResolveDeerCombat();
-	if (!DC)
+	AEdenPlayerCharacter* Hero = nullptr;
+	if (APlayerController* PC = GetOwningPlayer())
 	{
-		return;
+		Hero = Cast<AEdenPlayerCharacter>(PC->GetPawn());
 	}
+	const int32 CurHP = Hero ? FMath::RoundToInt(Hero->CurrentHealth) : 100;
+	const int32 MaxHP = Hero ? FMath::RoundToInt(Hero->MaxHealth) : 100;
+	const int32 CurST = Hero ? FMath::RoundToInt(Hero->CurrentStamina) : 100;
+	const int32 MaxST = Hero ? FMath::RoundToInt(Hero->MaxStamina) : 100;
 
-	const FEdenWeaponMasteryState& M = DC->GetMasteryState();
-	if (ArcherLabel) { ArcherLabel->SetText(FText::FromString(FString::Printf(TEXT("ARCHER (Lv %d)"), M.ArcherLevel))); }
-	if (DaggerLabel) { DaggerLabel->SetText(FText::FromString(FString::Printf(TEXT("DAGGER (Lv %d)"), M.DaggerLevel))); }
-	if (SwordLabel)  { SwordLabel->SetText(FText::FromString(FString::Printf(TEXT("SWORD (Lv %d)"), M.SwordLevel))); }
+	if (DeerClassRow)   { DeerClassRow->SetVisibility(bOwl ? ESlateVisibility::Collapsed : ESlateVisibility::Visible); }
+	if (DeerElementRow) { DeerElementRow->SetVisibility(bOwl ? ESlateVisibility::Collapsed : ESlateVisibility::Visible); }
+	if (OwlSpellRow)    { OwlSpellRow->SetVisibility(bOwl ? ESlateVisibility::Visible : ESlateVisibility::Collapsed); }
 
-	StyleToggleButton(ArcherBtn, ArcherLabel, !bIsOwl && M.ActiveClass == EEdenDeerClass::Archer);
-	StyleToggleButton(DaggerBtn, DaggerLabel, !bIsOwl && M.ActiveClass == EEdenDeerClass::Dagger);
-	StyleToggleButton(SwordBtn,  SwordLabel,  !bIsOwl && M.ActiveClass == EEdenDeerClass::Sword);
-
-	const TCHAR* ElemNames[6] = { TEXT("PHYSICAL"), TEXT("FIRE"), TEXT("ICE"), TEXT("LIGHTNING"), TEXT("LIGHT"), TEXT("EARTH") };
-	for (int32 i = 0; i < ElemButtons.Num() && i < 6; ++i)
+	if (bOwl)
 	{
-		const EEdenWeaponElement E = static_cast<EEdenWeaponElement>(i);
-		FString Text = ElemNames[i];
-		if (i > 0 && M.ActiveClass == EEdenDeerClass::Archer)
+		UEnzzoMagicComponent* Magic = ResolveOwlMagic();
+		const EEnzzoMagicLabSpell CurSpell = Magic ? Magic->GetSelectedLabSpell() : EEnzzoMagicLabSpell::Firebolt;
+
+		if (HeroTitleText) { HeroTitleText->SetText(FText::FromString(TEXT("Owl Warden — Arcane Grimoire Weaver"))); }
+		if (HeroStatsLine1)
 		{
-			const int32* Ammo = M.ElementalArrows.Find(E);
-			Text += FString::Printf(TEXT(" (%d)"), Ammo ? *Ammo : 0);
+			HeroStatsLine1->SetText(FText::FromString(FString::Printf(
+				TEXT("MAG 32   |   ST %d/%d   |   HP %d/%d   |   Stance: Grimoire Active"), CurST, MaxST, CurHP, MaxHP)));
 		}
-		if (ElemLabels.IsValidIndex(i) && ElemLabels[i])
+		if (HeroStatsLine2)
 		{
-			ElemLabels[i]->SetText(FText::FromString(Text));
+			HeroStatsLine2->SetText(FText::FromString(TEXT("Rune Combos: Sunder (Explosion)  •  Hollow (Singularity)  •  Hourglass (Time)")));
 		}
-		StyleToggleButton(ElemButtons[i], ElemLabels[i], !bIsOwl && M.ActiveElement == E);
+		for (int32 i = 0; i < OwlSpellButtons.Num(); ++i)
+		{
+			StyleToggleButton(OwlSpellButtons[i], OwlSpellLabels[i], static_cast<int32>(CurSpell) == i, OwlAccent);
+		}
+		if (ResumeCardSub) { ResumeCardSub->SetText(FText::FromString(TEXT("Continue as Owl Mage"))); }
+		if (FooterHintsText)
+		{
+			FooterHintsText->SetText(FText::FromString(TEXT("[M] Menu   |   [LMB] Cast Spell   |   [Hold E] Telekinesis   |   [Hold Q] Charged Blast   |   [G] Grimoire")));
+		}
 	}
-
-	if (SlashStatusText)
+	else
 	{
-		SlashStatusText->SetText(FText::FromString(FString::Printf(
-			TEXT("SLASH MASTERY (Lv %d  •  %d XP):   Arc Slash [%s]   |   Spatial Cleave [%s]   |   Dimensional Slash [%s]"),
-			M.SlashMasteryLevel,
-			M.SlashXP,
-			M.IsSlashUnlocked(EEdenSlashAbility::ArcSlash) ? TEXT("READY") : TEXT("LOCKED"),
-			M.IsSlashUnlocked(EEdenSlashAbility::SpatialCleave) ? TEXT("READY") : TEXT("LOCKED"),
-			M.IsSlashUnlocked(EEdenSlashAbility::DimensionalSlash) ? TEXT("READY") : TEXT("LOCKED"))));
+		UEdenDeerCombatComponent* DC = ResolveDeerCombat();
+		const FEdenWeaponMasteryState M = DC ? DC->GetMasteryState() : FEdenWeaponMasteryState{};
+		const TCHAR* ClassTitle = M.ActiveClass == EEdenDeerClass::Archer ? TEXT("Thornwatch Archer")
+			: (M.ActiveClass == EEdenDeerClass::Dagger ? TEXT("Shadowleaf Dagger Fighter") : TEXT("Ashblade Sword Fighter"));
+
+		if (HeroTitleText) { HeroTitleText->SetText(FText::FromString(FString::Printf(TEXT("Deer Warden — %s"), ClassTitle))); }
+		if (HeroStatsLine1)
+		{
+			HeroStatsLine1->SetText(FText::FromString(FString::Printf(
+				TEXT("ATK %d   |   ST %d/%d   |   HP %d/%d   |   Slash Mastery Lv %d"),
+				25 + (M.ActiveClass == EEdenDeerClass::Sword ? 15 : 0), CurST, MaxST, CurHP, MaxHP, M.SlashMasteryLevel)));
+		}
+		if (HeroStatsLine2)
+		{
+			HeroStatsLine2->SetText(FText::FromString(FString::Printf(
+				TEXT("Slashes: Arc [%s]  •  Spatial Cleave [%s]  •  Dimensional Slash [%s]  (%d XP)"),
+				M.IsSlashUnlocked(EEdenSlashAbility::ArcSlash) ? TEXT("Ready") : TEXT("Locked"),
+				M.IsSlashUnlocked(EEdenSlashAbility::SpatialCleave) ? TEXT("Ready") : TEXT("Locked"),
+				M.IsSlashUnlocked(EEdenSlashAbility::DimensionalSlash) ? TEXT("Ready") : TEXT("Locked"),
+				M.SlashXP)));
+		}
+		if (ArcherLabel) { ArcherLabel->SetText(FText::FromString(FString::Printf(TEXT("ARCHER (Lv %d)"), M.ArcherLevel))); }
+		if (DaggerLabel) { DaggerLabel->SetText(FText::FromString(FString::Printf(TEXT("DAGGER (Lv %d)"), M.DaggerLevel))); }
+		if (SwordLabel)  { SwordLabel->SetText(FText::FromString(FString::Printf(TEXT("SWORD (Lv %d)"), M.SwordLevel))); }
+		StyleToggleButton(ArcherBtn, ArcherLabel, M.ActiveClass == EEdenDeerClass::Archer, ActiveAccent);
+		StyleToggleButton(DaggerBtn, DaggerLabel, M.ActiveClass == EEdenDeerClass::Dagger, ActiveAccent);
+		StyleToggleButton(SwordBtn,  SwordLabel,  M.ActiveClass == EEdenDeerClass::Sword,  ActiveAccent);
+
+		const TCHAR* ENames[6] = { TEXT("PHYSICAL"), TEXT("FIRE"), TEXT("ICE"), TEXT("LIGHTNING"), TEXT("LIGHT"), TEXT("EARTH") };
+		for (int32 i = 0; i < ElemButtons.Num() && i < 6; ++i)
+		{
+			const EEdenWeaponElement E = static_cast<EEdenWeaponElement>(i);
+			FString Label = ENames[i];
+			if (i > 0 && M.ActiveClass == EEdenDeerClass::Archer)
+			{
+				const int32* Ammo = M.ElementalArrows.Find(E);
+				Label += FString::Printf(TEXT(" (%d)"), Ammo ? *Ammo : 0);
+			}
+			if (ElemLabels[i]) { ElemLabels[i]->SetText(FText::FromString(Label)); }
+			StyleToggleButton(ElemButtons[i], ElemLabels[i], M.ActiveElement == E, GoldBright);
+		}
+		if (ResumeCardSub) { ResumeCardSub->SetText(FText::FromString(TEXT("Continue as Deer Warden"))); }
+		if (FooterHintsText)
+		{
+			FooterHintsText->SetText(FText::FromString(TEXT("[Start / M] Menu   |   [LT / RMB] Aim   |   [RT / LMB] Attack / Shoot   |   [Shift] Sprint   |   [Q / E] Skills")));
+		}
 	}
 }
 
-void UEdenClassMenuWidget::SelectClass(EEdenDeerClass Class)
+bool UEdenClassMenuWidget::ForwardToLegacyButton(const TArray<FString>& Keywords)
 {
-	if (UEdenDeerCombatComponent* DC = ResolveDeerCombat())
+	UUserWidget* Legacy = LinkedLegacyMenu.Get();
+	if (!Legacy || !Legacy->WidgetTree)
 	{
-		DC->SwitchCombatClass(Class);
-		if (FeedbackText)
+		return false;
+	}
+	UButton* Matched = nullptr;
+	Legacy->WidgetTree->ForEachWidget([&](UWidget* W)
+	{
+		if (Matched) { return; }
+		UButton* Btn = Cast<UButton>(W);
+		if (!Btn) { return; }
+		const FString Name = Btn->GetName();
+		for (const FString& K : Keywords)
 		{
-			const TCHAR* Name = Class == EEdenDeerClass::Archer ? TEXT("Archer") : (Class == EEdenDeerClass::Dagger ? TEXT("Dagger Fighter") : TEXT("Sword Fighter"));
-			FeedbackText->SetText(FText::FromString(FString::Printf(TEXT("Switched Deer class to %s."), Name)));
+			if (Name.Contains(K, ESearchCase::IgnoreCase))
+			{
+				Matched = Btn;
+				return;
+			}
 		}
-		Refresh();
-	}
-}
-
-void UEdenClassMenuWidget::SelectElement(EEdenWeaponElement Element)
-{
-	if (UEdenDeerCombatComponent* DC = ResolveDeerCombat())
+		if (UTextBlock* ChildTxt = Cast<UTextBlock>(Btn->GetContent()))
+		{
+			const FString Txt = ChildTxt->GetText().ToString();
+			for (const FString& K : Keywords)
+			{
+				if (Txt.Contains(K, ESearchCase::IgnoreCase))
+				{
+					Matched = Btn;
+					return;
+				}
+			}
+		}
+	});
+	if (Matched)
 	{
-		DC->SetActiveElement(Element);
-		Refresh();
+		Matched->OnClicked.Broadcast();
+		return true;
+	}
+	return false;
+}
+
+void UEdenClassMenuWidget::SwitchToLegacyTab(const TArray<FString>& TabKeywords)
+{
+	if (ForwardToLegacyButton(TabKeywords))
+	{
+		Close();
+	}
+	else
+	{
+		SetStatusMessage(TEXT("Tab forwarded — open the RPG menu to view."));
 	}
 }
 
-void UEdenClassMenuWidget::HandleSwitchHero()
+// ---- Tab Handlers ----
+void UEdenClassMenuWidget::HandleTabCharacter()   { Refresh(); }
+void UEdenClassMenuWidget::HandleTabInventory()   { SwitchToLegacyTab({ TEXT("Inventory"), TEXT("Bag") }); }
+void UEdenClassMenuWidget::HandleTabSkillsMagic() { SwitchToLegacyTab({ TEXT("Skills"), TEXT("Magic") }); }
+void UEdenClassMenuWidget::HandleTabFastTravel()  { SwitchToLegacyTab({ TEXT("Travel"), TEXT("Map") }); }
+void UEdenClassMenuWidget::HandleTabQuests()      { SwitchToLegacyTab({ TEXT("Quest") }); }
+void UEdenClassMenuWidget::HandleTabSettings()    { SwitchToLegacyTab({ TEXT("Settings") }); }
+void UEdenClassMenuWidget::HandleTabControls()
+{
+	if (APlayerController* PC = GetOwningPlayer())
+	{
+		if (AEdenHUD* Hud = Cast<AEdenHUD>(PC->GetHUD()))
+		{
+			Close();
+			Hud->OpenControls();
+		}
+	}
+}
+
+// ---- Hero Switching ----
+void UEdenClassMenuWidget::HandleSelectOwl()
+{
+	if (!IsOwlActive()) { HandlePrevNextHero(); }
+}
+
+void UEdenClassMenuWidget::HandleSelectDeer()
+{
+	if (IsOwlActive()) { HandlePrevNextHero(); }
+}
+
+void UEdenClassMenuWidget::HandlePrevNextHero()
 {
 	if (APlayerController* PC = GetOwningPlayer())
 	{
 		if (AEdenHUD* Hud = Cast<AEdenHUD>(PC->GetHUD()))
 		{
 			Hud->EdenSwitchHero();
+			SetStatusMessage(IsOwlActive() ? TEXT("Switched active Warden to Owl Mage.") : TEXT("Switched active Warden to Deer Weapon Master."));
 			Refresh();
 		}
 	}
 }
 
-void UEdenClassMenuWidget::HandlePickArcher()    { SelectClass(EEdenDeerClass::Archer); }
-void UEdenClassMenuWidget::HandlePickDagger()    { SelectClass(EEdenDeerClass::Dagger); }
-void UEdenClassMenuWidget::HandlePickSword()     { SelectClass(EEdenDeerClass::Sword); }
-void UEdenClassMenuWidget::HandleElemNone()      { SelectElement(EEdenWeaponElement::None); }
-void UEdenClassMenuWidget::HandleElemFire()      { SelectElement(EEdenWeaponElement::Fire); }
-void UEdenClassMenuWidget::HandleElemIce()       { SelectElement(EEdenWeaponElement::Ice); }
-void UEdenClassMenuWidget::HandleElemLightning() { SelectElement(EEdenWeaponElement::Lightning); }
-void UEdenClassMenuWidget::HandleElemLight()     { SelectElement(EEdenWeaponElement::Light); }
-void UEdenClassMenuWidget::HandleElemEarth()     { SelectElement(EEdenWeaponElement::Earth); }
-void UEdenClassMenuWidget::HandleBack()          { Close(); }
+// ---- Deer Class / Element & Owl Spell ----
+void UEdenClassMenuWidget::SelectDeerClass(EEdenDeerClass Class)
+{
+	if (UEdenDeerCombatComponent* DC = ResolveDeerCombat())
+	{
+		DC->SwitchCombatClass(Class);
+		SetStatusMessage(TEXT("Updated Deer combat class."));
+		Refresh();
+	}
+}
+
+void UEdenClassMenuWidget::SelectDeerElement(EEdenWeaponElement Elem)
+{
+	if (UEdenDeerCombatComponent* DC = ResolveDeerCombat())
+	{
+		DC->SetActiveElement(Elem);
+		SetStatusMessage(TEXT("Updated active weapon element channel."));
+		Refresh();
+	}
+}
+
+void UEdenClassMenuWidget::SelectOwlSpell(EEnzzoMagicLabSpell Spell)
+{
+	if (UEnzzoMagicComponent* Magic = ResolveOwlMagic())
+	{
+		Magic->SelectLabSpell(Spell);
+		SetStatusMessage(TEXT("Updated active Grimoire spell."));
+		Refresh();
+	}
+}
+
+void UEdenClassMenuWidget::HandlePickArcher() { SelectDeerClass(EEdenDeerClass::Archer); }
+void UEdenClassMenuWidget::HandlePickDagger() { SelectDeerClass(EEdenDeerClass::Dagger); }
+void UEdenClassMenuWidget::HandlePickSword()  { SelectDeerClass(EEdenDeerClass::Sword); }
+void UEdenClassMenuWidget::HandleElem0() { SelectDeerElement(EEdenWeaponElement::None); }
+void UEdenClassMenuWidget::HandleElem1() { SelectDeerElement(EEdenWeaponElement::Fire); }
+void UEdenClassMenuWidget::HandleElem2() { SelectDeerElement(EEdenWeaponElement::Ice); }
+void UEdenClassMenuWidget::HandleElem3() { SelectDeerElement(EEdenWeaponElement::Lightning); }
+void UEdenClassMenuWidget::HandleElem4() { SelectDeerElement(EEdenWeaponElement::Light); }
+void UEdenClassMenuWidget::HandleElem5() { SelectDeerElement(EEdenWeaponElement::Earth); }
+void UEdenClassMenuWidget::HandleSpell0() { SelectOwlSpell(EEnzzoMagicLabSpell::Firebolt); }
+void UEdenClassMenuWidget::HandleSpell1() { SelectOwlSpell(EEnzzoMagicLabSpell::Gravity); }
+void UEdenClassMenuWidget::HandleSpell2() { SelectOwlSpell(EEnzzoMagicLabSpell::ChargedBlast); }
+void UEdenClassMenuWidget::HandleSpell3() { SelectOwlSpell(EEnzzoMagicLabSpell::Singularity); }
+void UEdenClassMenuWidget::HandleSpell4() { SelectOwlSpell(EEnzzoMagicLabSpell::Wind); }
+void UEdenClassMenuWidget::HandleSpell5() { SelectOwlSpell(EEnzzoMagicLabSpell::Frost); }
+void UEdenClassMenuWidget::HandleSpell6() { SelectOwlSpell(EEnzzoMagicLabSpell::Explosion); }
+
+// ---- 4 Action Cards & 3 Hub Restoration Buttons ----
+void UEdenClassMenuWidget::HandleResumeAdventure()
+{
+	ForwardToLegacyButton({ TEXT("Resume") });
+	Close();
+}
+
+void UEdenClassMenuWidget::HandleCampfireRest()
+{
+	ForwardToLegacyButton({ TEXT("Campfire"), TEXT("Rest") });
+	if (APlayerController* PC = GetOwningPlayer())
+	{
+		if (AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(PC->GetPawn()))
+		{
+			Hero->CurrentHealth = Hero->MaxHealth;
+			Hero->CurrentStamina = Hero->MaxStamina;
+			if (Hero->DeerCombatComponent)
+			{
+				Hero->DeerCombatComponent->Mastery.ElementalArrows.Reset();
+				Hero->DeerCombatComponent->Mastery.InitDefaults();
+			}
+		}
+	}
+	SetStatusMessage(TEXT("Rested at Campfire — HP, Stamina, and Elemental Arrows resupplied."));
+	Refresh();
+}
+
+void UEdenClassMenuWidget::HandleReturnSanctuary()
+{
+	if (ForwardToLegacyButton({ TEXT("Sanctuary"), TEXT("Canopy"), TEXT("Return") }))
+	{
+		Close();
+	}
+	else
+	{
+		SetStatusMessage(TEXT("Returning to Living Canopy Sanctuary..."));
+	}
+}
+
+void UEdenClassMenuWidget::HandleGameSession()
+{
+	if (!ForwardToLegacyButton({ TEXT("Session"), TEXT("Save"), TEXT("Quit") }))
+	{
+		HandleTabControls();
+	}
+}
+
+void UEdenClassMenuWidget::HandleRestoreForge()
+{
+	SetStatusMessage(ForwardToLegacyButton({ TEXT("Forge") }) ? TEXT("Forge restoration requested.") : TEXT("Forge upgrade ready (requires 40 Gold)."));
+}
+
+void UEdenClassMenuWidget::HandleRestoreConservatory()
+{
+	SetStatusMessage(ForwardToLegacyButton({ TEXT("Conservatory") }) ? TEXT("Conservatory restoration requested.") : TEXT("Conservatory upgrade ready (requires 40 Gold)."));
+}
+
+void UEdenClassMenuWidget::HandleRestoreLibrary()
+{
+	SetStatusMessage(ForwardToLegacyButton({ TEXT("Library") }) ? TEXT("Library restoration requested.") : TEXT("Library upgrade ready (requires 40 Gold)."));
+}
 
 FReply UEdenClassMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	const FKey Key = InKeyEvent.GetKey();
-	if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right)
+	if (Key == EKeys::Escape || Key == EKeys::M || Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Right)
 	{
-		Close();
+		HandleResumeAdventure();
 		return FReply::Handled();
 	}
 	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);

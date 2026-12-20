@@ -1,15 +1,20 @@
-// Pause-menu Class & Weapon Mastery switcher for the Deer (Archer / Dagger / Sword,
-// 6 weapon elements, Slash Mastery display) and Hero Party switch (Deer <-> Owl).
+// Styled Eden: Thread & Ash Pause / Character & Mastery Menu matching the Warden UI design.
+// Dynamically re-themes and updates controls depending on the selected character (Deer vs Owl),
+// while forwarding all existing tabs and hub actions to WBP_RPGMenu so zero functionality is lost.
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Weapons/EdenWeaponTypes.h"
+#include "Magic/EnzzoMagicRules.h"
 #include "EdenClassMenuWidget.generated.h"
 
+class UBorder;
 class UButton;
 class UTextBlock;
+class UHorizontalBox;
 class UEdenDeerCombatComponent;
+class UEnzzoMagicComponent;
 
 DECLARE_MULTICAST_DELEGATE(FEdenClassMenuClosed);
 
@@ -21,9 +26,10 @@ class EDENTHREADANDASH_API UEdenClassMenuWidget : public UUserWidget
 public:
 	UEdenClassMenuWidget(const FObjectInitializer& ObjectInitializer);
 
+	void SetLinkedLegacyMenu(UUserWidget* InLegacyMenu) { LinkedLegacyMenu = InLegacyMenu; }
 	void Refresh();
 	void Close();
-	UButton* GetFirstFocusTarget() const { return ArcherBtn; }
+	UButton* GetFirstFocusTarget() const { return ResumeCardBtn; }
 
 	FEdenClassMenuClosed OnClosed;
 
@@ -34,27 +40,84 @@ protected:
 
 private:
 	void BuildTree();
-	UButton* MakeButton(const FString& Label, int32 FontSize, TObjectPtr<UTextBlock>& OutText);
-	UEdenDeerCombatComponent* ResolveDeerCombat() const;
-	void StyleToggleButton(UButton* Btn, UTextBlock* Txt, bool bSelected) const;
+	UButton* MakeStyledButton(const FString& Label, int32 FontSize, const FLinearColor& Fill, const FLinearColor& Outline, UTextBlock*& OutText, FMargin Pad = FMargin(10.f, 6.f));
+	UButton* MakeActionCard(const FString& Title, const FString& Subtitle, bool bPrimary, UTextBlock*& OutTitle, UTextBlock*& OutSub);
+	void StyleToggleButton(UButton* Btn, UTextBlock* Txt, bool bSelected, const FLinearColor& Accent) const;
+	bool ForwardToLegacyButton(const TArray<FString>& Keywords);
+	void SwitchToLegacyTab(const TArray<FString>& TabKeywords);
 
-	UFUNCTION() void HandleSwitchHero();
+	UEdenDeerCombatComponent* ResolveDeerCombat() const;
+	UEnzzoMagicComponent* ResolveOwlMagic() const;
+	bool IsOwlActive() const;
+	void SetStatusMessage(const FString& Msg);
+
+	// Top tabs
+	UFUNCTION() void HandleTabCharacter();
+	UFUNCTION() void HandleTabInventory();
+	UFUNCTION() void HandleTabSkillsMagic();
+	UFUNCTION() void HandleTabFastTravel();
+	UFUNCTION() void HandleTabQuests();
+	UFUNCTION() void HandleTabControls();
+	UFUNCTION() void HandleTabSettings();
+
+	// Hero switcher
+	UFUNCTION() void HandleSelectOwl();
+	UFUNCTION() void HandleSelectDeer();
+	UFUNCTION() void HandlePrevNextHero();
+
+	// Deer classes & elements
 	UFUNCTION() void HandlePickArcher();
 	UFUNCTION() void HandlePickDagger();
 	UFUNCTION() void HandlePickSword();
-	UFUNCTION() void HandleElemNone();
-	UFUNCTION() void HandleElemFire();
-	UFUNCTION() void HandleElemIce();
-	UFUNCTION() void HandleElemLightning();
-	UFUNCTION() void HandleElemLight();
-	UFUNCTION() void HandleElemEarth();
-	UFUNCTION() void HandleBack();
+	UFUNCTION() void HandleElem0();
+	UFUNCTION() void HandleElem1();
+	UFUNCTION() void HandleElem2();
+	UFUNCTION() void HandleElem3();
+	UFUNCTION() void HandleElem4();
+	UFUNCTION() void HandleElem5();
 
-	void SelectClass(EEdenDeerClass Class);
-	void SelectElement(EEdenWeaponElement Element);
+	// Owl spell quick-select
+	UFUNCTION() void HandleSpell0();
+	UFUNCTION() void HandleSpell1();
+	UFUNCTION() void HandleSpell2();
+	UFUNCTION() void HandleSpell3();
+	UFUNCTION() void HandleSpell4();
+	UFUNCTION() void HandleSpell5();
+	UFUNCTION() void HandleSpell6();
 
-	UPROPERTY(Transient) TObjectPtr<UButton> HeroSwitchBtn;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> HeroSwitchLabel;
+	// 4 Action cards & 3 Hub restoration buttons
+	UFUNCTION() void HandleResumeAdventure();
+	UFUNCTION() void HandleCampfireRest();
+	UFUNCTION() void HandleReturnSanctuary();
+	UFUNCTION() void HandleGameSession();
+	UFUNCTION() void HandleRestoreForge();
+	UFUNCTION() void HandleRestoreConservatory();
+	UFUNCTION() void HandleRestoreLibrary();
+
+	void SelectDeerClass(EEdenDeerClass Class);
+	void SelectDeerElement(EEdenWeaponElement Elem);
+	void SelectOwlSpell(EEnzzoMagicLabSpell Spell);
+
+	TWeakObjectPtr<UUserWidget> LinkedLegacyMenu;
+
+	// Dynamic theme containers
+	UPROPERTY(Transient) TObjectPtr<UBorder> MainFrameBorder;
+	UPROPERTY(Transient) TObjectPtr<UBorder> HeroCardOwlBorder;
+	UPROPERTY(Transient) TObjectPtr<UBorder> HeroCardDeerBorder;
+	UPROPERTY(Transient) TObjectPtr<UButton> OwlPortraitBtn;
+	UPROPERTY(Transient) TObjectPtr<UButton> DeerPortraitBtn;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> OwlPortraitLabel;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> DeerPortraitLabel;
+
+	// Dynamic character info
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> HeroTitleText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> HeroStatsLine1;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> HeroStatsLine2;
+
+	// Context-sensitive loadout rows (Deer vs Owl)
+	UPROPERTY(Transient) TObjectPtr<UHorizontalBox> DeerClassRow;
+	UPROPERTY(Transient) TObjectPtr<UHorizontalBox> DeerElementRow;
+	UPROPERTY(Transient) TObjectPtr<UHorizontalBox> OwlSpellRow;
 
 	UPROPERTY(Transient) TObjectPtr<UButton> ArcherBtn;
 	UPROPERTY(Transient) TObjectPtr<UButton> DaggerBtn;
@@ -66,7 +129,15 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UButton>> ElemButtons;
 	UPROPERTY(Transient) TArray<TObjectPtr<UTextBlock>> ElemLabels;
 
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> SlashStatusText;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> FeedbackText;
-	UPROPERTY(Transient) TObjectPtr<UButton> BackBtn;
+	UPROPERTY(Transient) TArray<TObjectPtr<UButton>> OwlSpellButtons;
+	UPROPERTY(Transient) TArray<TObjectPtr<UTextBlock>> OwlSpellLabels;
+
+	// 4 Action cards
+	UPROPERTY(Transient) TObjectPtr<UButton> ResumeCardBtn;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> ResumeCardTitle;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> ResumeCardSub;
+
+	// Bottom status & dynamic control hints
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> StatusBannerText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> FooterHintsText;
 };
