@@ -74,19 +74,28 @@ void AEdenOwlMageCharacter::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// Apply Enzzo Magic Lab mage palette to placeholder meshes (indigo robe, warm ivory head, gold/wood staff).
-	auto Tint = [](UStaticMeshComponent* Comp, const FLinearColor& Color)
+	if (bUseMannequinPlaceholder)
 	{
-		if (!Comp) { return; }
-		if (UMaterialInstanceDynamic* Mat = Comp->CreateAndSetMaterialInstanceDynamic(0))
+		if (PlaceholderBody)  { PlaceholderBody->SetVisibility(false); }
+		if (PlaceholderHead)  { PlaceholderHead->SetVisibility(false); }
+		if (PlaceholderStaff) { PlaceholderStaff->SetVisibility(false); }
+	}
+	else
+	{
+		// Apply Enzzo Magic Lab mage palette to placeholder meshes (indigo robe, warm ivory head, gold/wood staff).
+		auto Tint = [](UStaticMeshComponent* Comp, const FLinearColor& Color)
 		{
-			Mat->SetVectorParameterValue(TEXT("BaseColor"), Color);
-			Mat->SetVectorParameterValue(TEXT("Color"), Color);
-		}
-	};
-	Tint(PlaceholderBody, FLinearColor(0.24f, 0.16f, 0.47f, 1.0f));
-	Tint(PlaceholderHead, FLinearColor(0.91f, 0.84f, 0.72f, 1.0f));
-	Tint(PlaceholderStaff, FLinearColor(0.55f, 0.36f, 0.18f, 1.0f));
+			if (!Comp) { return; }
+			if (UMaterialInstanceDynamic* Mat = Comp->CreateAndSetMaterialInstanceDynamic(0))
+			{
+				Mat->SetVectorParameterValue(TEXT("BaseColor"), Color);
+				Mat->SetVectorParameterValue(TEXT("Color"), Color);
+			}
+		};
+		Tint(PlaceholderBody, FLinearColor(0.24f, 0.16f, 0.47f, 1.0f));
+		Tint(PlaceholderHead, FLinearColor(0.91f, 0.84f, 0.72f, 1.0f));
+		Tint(PlaceholderStaff, FLinearColor(0.55f, 0.36f, 0.18f, 1.0f));
+	}
 
 	// Owl Mage enters Magic Stance automatically.
 	if (MagicComponent)

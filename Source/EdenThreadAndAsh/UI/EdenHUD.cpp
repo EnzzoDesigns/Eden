@@ -668,6 +668,7 @@ void AEdenHUD::EdenSwitchHero()
 	{
 		Magic->SetMagicStanceActive(bSwitchingToOwl);
 	}
+	Hero->ApplyMannequinPlaceholderMesh(bSwitchingToOwl);
 	UE_LOG(LogTemp, Log, TEXT("EdenSwitchHero: Active Hero = %s (%s)"),
 		bSwitchingToOwl ? TEXT("Owl Mage") : TEXT("Deer Warden"), *Hero->GetName());
 }

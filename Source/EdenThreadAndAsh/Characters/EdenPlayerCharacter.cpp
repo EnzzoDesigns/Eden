@@ -14,6 +14,8 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/DecalComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Animation/AnimInstance.h"
 #include "Components/PrimitiveComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
@@ -78,6 +80,11 @@ void AEdenPlayerCharacter::BeginPlay()
 	bTerrainStreamingReady = false;
 	GetCharacterMovement()->SetMovementMode(MOVE_None);
 
+	if (bUseMannequinPlaceholder)
+	{
+		ApplyMannequinPlaceholderMesh(bCanUseMagic);
+	}
+
 	if (USkeletalMeshComponent* CharMesh = GetMesh())
 	{
 		BaseMeshRelativeLocation = CharMesh->GetRelativeLocation();
@@ -114,6 +121,39 @@ void AEdenPlayerCharacter::BeginPlay()
 				MagicComponent->AddMagicMappingContext(Subsystem);
 			}
 		}
+	}
+}
+
+void AEdenPlayerCharacter::ApplyMannequinPlaceholderMesh(bool bOwlStyle)
+{
+	if (!bUseMannequinPlaceholder)
+	{
+		return;
+	}
+	USkeletalMeshComponent* CharMesh = GetMesh();
+	if (!CharMesh)
+	{
+		return;
+	}
+
+	const TCHAR* MeshPath = bOwlStyle
+		? TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple")
+		: TEXT("/Game/Characters/Mannequins/Meshes/SKM_Manny_Simple.SKM_Manny_Simple");
+
+	if (USkeletalMesh* MannequinMesh = LoadObject<USkeletalMesh>(nullptr, MeshPath))
+	{
+		CharMesh->SetSkeletalMeshAsset(MannequinMesh);
+		CharMesh->SetRelativeLocation(FVector(0.f, 0.f, -90.f));
+		CharMesh->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
+		CharMesh->SetRelativeScale3D(FVector(1.f));
+		BaseMeshRelativeLocation = CharMesh->GetRelativeLocation();
+		bCapturedBaseMeshLocation = true;
+	}
+
+	if (UClass* AnimBPClass = LoadClass<UAnimInstance>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Unarmed/ABP_Unarmed.ABP_Unarmed_C")))
+	{
+		CharMesh->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+		CharMesh->SetAnimInstanceClass(AnimBPClass);
 	}
 }
 

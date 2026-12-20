@@ -118,6 +118,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category = "Snow")
 	float SnowTrailSpacingCm = 52.0f;
 
+	/** Temporary prototype toggle: swaps character mesh to official UE5 Mannequin (Manny for Deer, Quinn for Owl). Set false to restore custom models. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Character|Placeholder")
+	bool bUseMannequinPlaceholder = true;
+
+	UFUNCTION(BlueprintCallable, Category = "Character|Placeholder")
+	void ApplyMannequinPlaceholderMesh(bool bOwlStyle);
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Snow")
 	float CurrentSnowSinkCm = 0.0f;
 
