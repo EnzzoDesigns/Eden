@@ -95,6 +95,22 @@ void AEnzzoGrimoireActor::SetLabSpellSelection(EEnzzoMagicLabSpell Spell)
 		Title->SetText(FText::FromString(TEXT("CHARGED BLAST  [HOLD Q]")));
 		Title->SetTextRenderColor(FColor(181, 140, 255)); // COLORS.blast
 		break;
+	case EEnzzoMagicLabSpell::Singularity:
+		Title->SetText(FText::FromString(TEXT("SINGULARITY  [HOLD LMB / HOLLOW]")));
+		Title->SetTextRenderColor(FColor(160, 107, 255));
+		break;
+	case EEnzzoMagicLabSpell::Wind:
+		Title->SetText(FText::FromString(TEXT("WIND GUST  [LMB]")));
+		Title->SetTextRenderColor(FColor(210, 255, 240));
+		break;
+	case EEnzzoMagicLabSpell::Frost:
+		Title->SetText(FText::FromString(TEXT("FROST STREAM  [HOLD LMB]")));
+		Title->SetTextRenderColor(FColor(159, 230, 255));
+		break;
+	case EEnzzoMagicLabSpell::Explosion:
+		Title->SetText(FText::FromString(TEXT("EXPLOSION  [HOLD LMB / SUNDER]")));
+		Title->SetTextRenderColor(FColor(255, 74, 28));
+		break;
 	default:
 		break;
 	}

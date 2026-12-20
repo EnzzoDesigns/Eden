@@ -155,4 +155,37 @@ bool FEdenMagicPropDestructionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEdenMagicPhase4RulesTest, "Eden.Magic.Phase4ExtendedRules", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FEdenMagicPhase4RulesTest::RunTest(const FString& Parameters)
+{
+	// 1. All 7 spells have valid positive cooldowns
+	TestEqual(TEXT("7 total spells"), FEnzzoMagicLabConfig::NumSpells, 7);
+	for (int32 i = 0; i < FEnzzoMagicLabConfig::NumSpells; ++i)
+	{
+		const float Cd = FEnzzoMagicLabConfig::CooldownForSpell(static_cast<EEnzzoMagicLabSpell>(i));
+		TestTrue(FString::Printf(TEXT("spell %d has positive cooldown"), i), Cd > 0.0f);
+	}
+
+	// 2. Wind distance falloff: 1.0 at origin, 0.6 at half range, 0.0 at/beyond range
+	TestEqual(TEXT("wind falloff at 0"), FEnzzoMagicRules::WindFalloff(0.0f, 16.0f), 1.0f, 1e-4f);
+	TestEqual(TEXT("wind falloff at half"), FEnzzoMagicRules::WindFalloff(8.0f, 16.0f), 0.6f, 1e-4f);
+	TestEqual(TEXT("wind falloff at range"), FEnzzoMagicRules::WindFalloff(16.0f, 16.0f), 0.0f, 1e-4f);
+
+	// 3. Frost progressive chill reaches freeze threshold after 5 ticks of 0.22
+	float Chill = 0.0f;
+	for (int32 t = 0; t < 4; ++t)
+	{
+		TestFalse(TEXT("not frozen yet"), FEnzzoMagicRules::AdvanceFrostChill(Chill, FEnzzoMagicLabConfig::FrostChillPerTick));
+	}
+	TestTrue(TEXT("freezes on 5th tick"), FEnzzoMagicRules::AdvanceFrostChill(Chill, FEnzzoMagicLabConfig::FrostChillPerTick));
+	TestEqual(TEXT("chill clamped at 1.0"), Chill, 1.0f, 1e-4f);
+
+	// 4. Explosion charge curve & pillar destruction
+	TestEqual(TEXT("explosion half charge"), FEnzzoMagicRules::ExplosionChargeLevel(FEnzzoMagicLabConfig::ExplosionChargeTimeSec * 0.5f), 0.5f, 1e-4f);
+	TestEqual(TEXT("explosion full charge"), FEnzzoMagicRules::ExplosionChargeLevel(FEnzzoMagicLabConfig::ExplosionChargeTimeSec), 1.0f, 1e-4f);
+	TestTrue(TEXT("explosion breaks stone pillar"), FEnzzoMagicRules::ApplyPropDamage(FEnzzoMagicLabConfig::PillarHp, FEnzzoMagicLabConfig::ExplosionParams().Damage).bBroken);
+
+	return true;
+}
+
 #endif

@@ -68,7 +68,7 @@ void UEdenMagicHudWidget::BuildTree()
 	CrosshairRight  = MakePip(TEXT("CrosshairRight"),  FVector2D(10.f, 0.f),   FVector2D(7.f, 2.f));
 
 	USizeBox* Box = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("MagicHudSize"));
-	Box->SetWidthOverride(420.0f);
+	Box->SetWidthOverride(540.0f);
 	if (UCanvasPanelSlot* Slot = Root->AddChildToCanvas(Box))
 	{
 		Slot->SetAnchors(FAnchors(0.5f, 1.0f));
@@ -182,18 +182,20 @@ void UEdenMagicHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 		: (State.bCharging ? EdenMagicHudStyle::Violet : (!State.TargetLabel.IsEmpty() ? EdenMagicHudStyle::Cyan : EdenMagicHudStyle::Cream));
 	SetCrosshairVis(ESlateVisibility::Visible, ReticleColor);
 
-	if (SpellSlotsText && State.CooldownFractions.Num() >= 3)
+	if (SpellSlotsText && State.CooldownFractions.Num() >= FEnzzoMagicLabConfig::NumSpells)
 	{
-		auto SlotFmt = [&State](EEnzzoMagicLabSpell Spell, const TCHAR* Name, float CdFrac) -> FString
-		{
-			const bool bSel = (State.SelectedSpell == Spell);
-			const FString ReadyTag = CdFrac > 0.01f ? FString::Printf(TEXT(" (%.0f%%)"), CdFrac * 100.f) : TEXT("");
-			return bSel ? FString::Printf(TEXT("[*%s*%s]"), Name, *ReadyTag) : FString::Printf(TEXT("%s%s"), Name, *ReadyTag);
+		static const TCHAR* Names[FEnzzoMagicLabConfig::NumSpells] = {
+			TEXT("Fire"), TEXT("Grav"), TEXT("Blast"), TEXT("Singul"), TEXT("Wind"), TEXT("Frost"), TEXT("Explode")
 		};
-		const FString Line = FString::Printf(TEXT("%s   |   %s   |   %s"),
-			*SlotFmt(EEnzzoMagicLabSpell::Firebolt, TEXT("Firebolt"), State.CooldownFractions[0]),
-			*SlotFmt(EEnzzoMagicLabSpell::Gravity, TEXT("Gravity"), State.CooldownFractions[1]),
-			*SlotFmt(EEnzzoMagicLabSpell::ChargedBlast, TEXT("Charged Blast"), State.CooldownFractions[2]));
+		FString Line;
+		for (int32 i = 0; i < FEnzzoMagicLabConfig::NumSpells; ++i)
+		{
+			if (i > 0) { Line += TEXT(" | "); }
+			const bool bSel = (static_cast<int32>(State.SelectedSpell) == i);
+			const float Cd = State.CooldownFractions[i];
+			const FString CdTag = Cd > 0.01f ? FString::Printf(TEXT("(%.0f%%)"), Cd * 100.f) : TEXT("");
+			Line += bSel ? FString::Printf(TEXT("[*%s*%s]"), Names[i], *CdTag) : FString::Printf(TEXT("%s%s"), Names[i], *CdTag);
+		}
 		SpellSlotsText->SetText(FText::FromString(Line));
 	}
 

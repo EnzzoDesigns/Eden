@@ -1,5 +1,5 @@
 // Pure spell rules and tuning constants ported verbatim from Enzzo Magic Lab
-// (src/game/config.ts and src/game/spellRules.ts). No world or actor dependency.
+// (src/game/config.ts, src/game/spellRules.ts, and Phase 4 extended spells). No world or actor dependency.
 #pragma once
 
 #include "CoreMinimal.h"
@@ -11,7 +11,11 @@ enum class EEnzzoMagicLabSpell : uint8
 	Firebolt     = 0 UMETA(DisplayName = "Firebolt"),
 	Gravity      = 1 UMETA(DisplayName = "Gravity"),
 	ChargedBlast = 2 UMETA(DisplayName = "Charged Blast"),
-	Count        = 3 UMETA(Hidden)
+	Singularity  = 3 UMETA(DisplayName = "Singularity"),
+	Wind         = 4 UMETA(DisplayName = "Wind"),
+	Frost        = 5 UMETA(DisplayName = "Frost"),
+	Explosion    = 6 UMETA(DisplayName = "Explosion"),
+	Count        = 7 UMETA(Hidden)
 };
 
 USTRUCT(BlueprintType)
@@ -57,17 +61,22 @@ struct EDENTHREADANDASH_API FEnzzoDamageResult
 };
 
 /**
- * Tunable constants matching Enzzo Magic Lab (src/game/config.ts) 1:1.
- * Native values are stored in meters/seconds; use the *Cm() helpers for UE5 world space.
+ * Tunable constants matching Enzzo Magic Lab (src/game/config.ts) + Phase 4 extended spells.
+ * Native values are stored in meters/seconds; use MetersToCm for UE5 world space.
  */
 struct EDENTHREADANDASH_API FEnzzoMagicLabConfig
 {
 	static constexpr float MetersToCm = 100.0f;
+	static constexpr int32 NumSpells = 7;
 
-	// Cooldowns (seconds) — SPELLS in config.ts
+	// Cooldowns (seconds)
 	static constexpr float FireboltCooldown = 0.3f;
 	static constexpr float GravityCooldown = 0.4f;
 	static constexpr float ChargedBlastCooldown = 1.4f;
+	static constexpr float SingularityCooldown = 5.0f;
+	static constexpr float WindCooldown = 0.5f;
+	static constexpr float FrostCooldown = 0.25f;
+	static constexpr float ExplosionCooldown = 4.0f;
 
 	// Firebolt (m, s)
 	static constexpr float FireboltSpeedMps = 40.0f;
@@ -105,6 +114,37 @@ struct EDENTHREADANDASH_API FEnzzoMagicLabConfig
 	static constexpr float GravityBreakRangeMultiplier = 1.6f;
 	static constexpr float GravityAngularDampingRate = 4.0f;
 
+	// Phase 4: Singularity (m, s)
+	static constexpr float SingularityCastRangeM = 30.0f;
+	static constexpr float SingularityRadiusM = 8.0f;
+	static constexpr float SingularityPullForce = 950000.0f;
+	static constexpr float SingularityFlingSpeedMps = 22.0f;
+	static constexpr float SingularityMaxDurationSec = 6.0f;
+	static constexpr float SingularityPullIntervalSec = 0.08f;
+
+	// Phase 4: Wind (m, s)
+	static constexpr float WindRangeM = 16.0f;
+	static constexpr float WindHalfWidthM = 4.5f;
+	static constexpr float WindImpulse = 38.0f;
+	static constexpr float WindEnemyLaunchMps = 11.0f;
+
+	// Phase 4: Frost (m, s)
+	static constexpr float FrostRangeM = 17.0f;
+	static constexpr float FrostConeHalfAngleDeg = 18.0f;
+	static constexpr float FrostTickIntervalSec = 0.12f;
+	static constexpr float FrostChillPerTick = 0.22f;
+	static constexpr float FrostFreezeThreshold = 1.0f;
+	static constexpr float FrostFreezeDurationSec = 3.5f;
+	static constexpr float FrostSlowScale = 0.45f;
+
+	// Phase 4: Explosion (m, s)
+	static constexpr float ExplosionCastRangeM = 34.0f;
+	static constexpr float ExplosionChargeTimeSec = 2.2f;
+	static constexpr float ExplosionRadiusM = 9.5f;
+	static constexpr float ExplosionImpulse = 95.0f;
+	static constexpr float ExplosionDamage = 8.0f;
+	static constexpr float ExplosionPawnDamageScale = 22.0f;
+
 	// Aiming & effects
 	static constexpr float AimRangeM = 70.0f;
 	static constexpr float ShockwaveDurationSec = 0.35f;
@@ -118,22 +158,32 @@ struct EDENTHREADANDASH_API FEnzzoMagicLabConfig
 	static FEnzzoBlastParams FireboltParams();
 	static FEnzzoBlastParams BlastMinParams();
 	static FEnzzoBlastParams BlastMaxParams();
+	static FEnzzoBlastParams ExplosionParams();
 	static float CooldownForSpell(EEnzzoMagicLabSpell Spell);
 };
 
-/** Pure spell math functions matching src/game/spellRules.ts 1:1. */
+/** Pure spell math functions matching src/game/spellRules.ts + Phase 4 extensions. */
 struct EDENTHREADANDASH_API FEnzzoMagicRules
 {
 	static float Clamp01(float Value);
 
-	/** Charge level 0..1 after holding the charge key for HeldSeconds. */
+	/** Charge level 0..1 after holding Charged Blast for HeldSeconds. */
 	static float ChargeLevel(float HeldSeconds);
+
+	/** Charge level 0..1 for Explosion (2.2s full charge). */
+	static float ExplosionChargeLevel(float HeldSeconds);
 
 	/** Projectile parameters of a charged blast released at Charge (0..1). */
 	static FEnzzoBlastParams ComputeBlastParams(float Charge);
 
 	/** Strength of an explosion at Distance from its centre: 1 at centre, 0.3 at edge, 0 outside. */
 	static float BlastFalloff(float Distance, float Radius);
+
+	/** Distance-based force falloff for Wind gust: 1 at origin, 0.2 at max range, 0 beyond. */
+	static float WindFalloff(float Distance, float Range);
+
+	/** Advances progressive Frost chill [0..1]; returns true if freeze threshold is reached. */
+	static bool AdvanceFrostChill(float& InOutChill, float DeltaChill, float Threshold = FEnzzoMagicLabConfig::FrostFreezeThreshold);
 
 	/** Remaining health after a hit and whether the object breaks (broken when <= 0.001). */
 	static FEnzzoDamageResult ApplyPropDamage(float CurrentHp, float Damage);

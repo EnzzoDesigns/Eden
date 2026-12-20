@@ -33,6 +33,17 @@ FEnzzoBlastParams FEnzzoMagicLabConfig::BlastMaxParams()
 	return P;
 }
 
+FEnzzoBlastParams FEnzzoMagicLabConfig::ExplosionParams()
+{
+	FEnzzoBlastParams P;
+	P.SpeedMps = 0.0f;
+	P.RadiusM = ExplosionRadiusM;
+	P.Impulse = ExplosionImpulse;
+	P.Damage = ExplosionDamage;
+	P.SizeM = 1.0f;
+	return P;
+}
+
 float FEnzzoMagicLabConfig::CooldownForSpell(EEnzzoMagicLabSpell Spell)
 {
 	switch (Spell)
@@ -40,6 +51,10 @@ float FEnzzoMagicLabConfig::CooldownForSpell(EEnzzoMagicLabSpell Spell)
 	case EEnzzoMagicLabSpell::Firebolt:     return FireboltCooldown;
 	case EEnzzoMagicLabSpell::Gravity:      return GravityCooldown;
 	case EEnzzoMagicLabSpell::ChargedBlast: return ChargedBlastCooldown;
+	case EEnzzoMagicLabSpell::Singularity:  return SingularityCooldown;
+	case EEnzzoMagicLabSpell::Wind:         return WindCooldown;
+	case EEnzzoMagicLabSpell::Frost:        return FrostCooldown;
+	case EEnzzoMagicLabSpell::Explosion:    return ExplosionCooldown;
 	default:                                return 0.0f;
 	}
 }
@@ -52,6 +67,11 @@ float FEnzzoMagicRules::Clamp01(float Value)
 float FEnzzoMagicRules::ChargeLevel(float HeldSeconds)
 {
 	return Clamp01(HeldSeconds / FEnzzoMagicLabConfig::BlastChargeTimeSec);
+}
+
+float FEnzzoMagicRules::ExplosionChargeLevel(float HeldSeconds)
+{
+	return Clamp01(HeldSeconds / FEnzzoMagicLabConfig::ExplosionChargeTimeSec);
 }
 
 FEnzzoBlastParams FEnzzoMagicRules::ComputeBlastParams(float Charge)
@@ -76,6 +96,21 @@ float FEnzzoMagicRules::BlastFalloff(float Distance, float Radius)
 		return 0.0f;
 	}
 	return 1.0f - 0.7f * (FMath::Max(0.0f, Distance) / Radius);
+}
+
+float FEnzzoMagicRules::WindFalloff(float Distance, float Range)
+{
+	if (Range <= 0.0f || Distance >= Range)
+	{
+		return 0.0f;
+	}
+	return 1.0f - 0.8f * (FMath::Max(0.0f, Distance) / Range);
+}
+
+bool FEnzzoMagicRules::AdvanceFrostChill(float& InOutChill, float DeltaChill, float Threshold)
+{
+	InOutChill = Clamp01(InOutChill + FMath::Max(0.0f, DeltaChill));
+	return InOutChill >= Threshold;
 }
 
 FEnzzoDamageResult FEnzzoMagicRules::ApplyPropDamage(float CurrentHp, float Damage)

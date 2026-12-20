@@ -13,9 +13,11 @@ class UInputMappingContext;
 class UEnhancedInputComponent;
 class UEnhancedInputLocalPlayerSubsystem;
 class UNiagaraSystem;
+class UNiagaraComponent;
 class UPrimitiveComponent;
 class UStaticMeshComponent;
 class AEnzzoGrimoireActor;
+class AEnzzoGravityField;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnEnzzoMagicStanceChanged, bool /*bIsActive*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnEnzzoRuneComboTriggered, const FEnzzoRuneCombo& /*Combo*/);
@@ -80,6 +82,28 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MagicLab")
 	void EndCharge();
 
+	// ---- Phase 4 Extended Spells ----
+	UFUNCTION(BlueprintCallable, Category = "MagicLab|Phase4")
+	void BeginSingularity();
+
+	UFUNCTION(BlueprintCallable, Category = "MagicLab|Phase4")
+	void EndSingularity();
+
+	UFUNCTION(BlueprintCallable, Category = "MagicLab|Phase4")
+	bool CastWind();
+
+	UFUNCTION(BlueprintCallable, Category = "MagicLab|Phase4")
+	void BeginFrost();
+
+	UFUNCTION(BlueprintCallable, Category = "MagicLab|Phase4")
+	void EndFrost();
+
+	UFUNCTION(BlueprintCallable, Category = "MagicLab|Phase4")
+	void BeginExplosionCharge();
+
+	UFUNCTION(BlueprintCallable, Category = "MagicLab|Phase4")
+	void EndExplosionCharge();
+
 	UFUNCTION(BlueprintCallable, Category = "MagicLab")
 	void CancelActiveCast();
 
@@ -127,6 +151,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Balance", meta = (ClampMin = "0"))
 	float GravityThrowStaminaCost = 10.0f;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Balance", meta = (ClampMin = "0"))
+	float SingularityStaminaCost = 25.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Balance", meta = (ClampMin = "0"))
+	float WindStaminaCost = 10.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Balance", meta = (ClampMin = "0"))
+	float FrostStaminaCostPerTick = 1.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Balance", meta = (ClampMin = "0"))
+	float ExplosionStaminaCost = 35.0f;
+
 	FOnEnzzoMagicStanceChanged OnMagicStanceChanged;
 	FOnEnzzoRuneComboTriggered OnRuneComboTriggered;
 
@@ -155,6 +191,8 @@ private:
 	void TickTelekinesis(float DeltaTime);
 
 	bool LaunchLabProjectile(EEnzzoMagicLabSpell Kind, const FEnzzoBlastParams& Params, float LifeSec);
+	void FrostStreamTick();
+	void DetonateExplosion();
 	void SetState(EEnzzoCastState NewState);
 	void SyncElementFromLabSpell();
 
@@ -185,10 +223,17 @@ private:
 	UPROPERTY() TObjectPtr<UNiagaraSystem> RuneVfx;
 	UPROPERTY() TObjectPtr<UNiagaraSystem> GravityVfx;
 
-	// Lightweight pooled visual helpers (Charge Orb, Highlight Box, 12-segment Tether)
+	// Lightweight pooled visual helpers (Charge Orb, Highlight Box, 12-segment Tether, Explosion Sigil)
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ChargeOrbMesh;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> HighlightBoxMesh;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ExplosionSigilMesh;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> TetherNodes;
+
+	// Phase 4 active spell handles (timer-driven / pooled)
+	TWeakObjectPtr<AEnzzoGravityField> ActiveSingularity;
+	UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> ActiveFrostStreamVfx;
+	UPROPERTY(Transient) TObjectPtr<UNiagaraComponent> ActiveExplosionSigilVfx;
+	FTimerHandle FrostStreamTimer;
 
 	// Core Magic Lab state
 	bool bMagicStanceActive = false;
@@ -197,9 +242,12 @@ private:
 	EEnzzoElement SelectedElement = EEnzzoElement::Fire;
 	EEnzzoCastState CastState = EEnzzoCastState::Idle;
 
-	float Cooldowns[3] = { 0.0f, 0.0f, 0.0f };
+	float Cooldowns[FEnzzoMagicLabConfig::NumSpells] = { 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f };
 	bool bCharging = false;
+	bool bChargingExplosion = false;
+	bool bPouringFrost = false;
 	float ChargeSeconds = 0.0f;
+	FVector ExplosionTargetPoint = FVector::ZeroVector;
 	bool bSeeking = false;
 	float HoldDistanceCm = 500.0f;
 	float VisualTime = 0.0f;
