@@ -15,6 +15,7 @@ class UEdenZoneBannerWidget;
 class UEdenAbilityBarWidget;
 class UEdenControlsWidget;
 class UEdenMagicHudWidget;
+class UEdenClassMenuWidget;
 class UUserWidget;
 
 UCLASS()
@@ -78,6 +79,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Eden|HUD|Abilities")
 	void CloseControls();
 
+	/** Opens the Class & Mastery switcher page. Reachable from the pause menu's CLASS tab. */
+	UFUNCTION(BlueprintCallable, Category = "Eden|HUD|Class")
+	void OpenClassMenu();
+
+	UFUNCTION(BlueprintCallable, Category = "Eden|HUD|Class")
+	void CloseClassMenu();
+
 	// Console / test commands (also usable from -EdenUICmds):
 	//   EdenControls | EdenControlsClose | EdenInputDevice Gamepad|Keyboard|Auto | EdenRebind <Action> <Pad|Kb> <KeyName>
 	//   EdenControlsCapture <Action> <Pad|Kb> | EdenBindingsReset | EdenBindingsDump
@@ -116,10 +124,12 @@ private:
 	// Ability bar + Controls page
 	void PollLegacyUI();
 	void HandleControlsClosed();
+	void HandleClassMenuClosed();
 	UUserWidget* FindOpenMenu() const;
 	UPROPERTY(Transient) TObjectPtr<UEdenAbilityBarWidget> AbilityBar;
 	UPROPERTY(Transient) TObjectPtr<UEdenControlsWidget> ControlsWidget;
 	UPROPERTY(Transient) TObjectPtr<UEdenMagicHudWidget> MagicHudWidget;
+	UPROPERTY(Transient) TObjectPtr<UEdenClassMenuWidget> ClassMenuWidget;
 	TWeakObjectPtr<APawn> SavedArcherPawn;
 	TWeakObjectPtr<APawn> SavedOwlMagePawn;
 	TSoftClassPtr<UUserWidget> LegacyHudClass;

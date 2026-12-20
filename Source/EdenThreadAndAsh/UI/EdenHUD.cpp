@@ -28,6 +28,7 @@
 #include "UI/EdenAbilityBarWidget.h"
 #include "UI/EdenControlsWidget.h"
 #include "UI/EdenMagicHudWidget.h"
+#include "UI/EdenClassMenuWidget.h"
 #include "Magic/EnzzoMagicComponent.h"
 #include "Magic/EnzzoMagicPropSubsystem.h"
 #include "Characters/EdenPlayerCharacter.h"
@@ -285,8 +286,33 @@ void AEdenHUD::PollLegacyUI()
 			}
 		}
 		Btn->OnClicked.AddDynamic(this, &AEdenHUD::OpenControls);
+
+		// Add a CLASS tab beside CONTROLS for Deer Class / Element / Hero switching
+		UButton* ClassBtn = Menu->WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Btn_Tab_Class_Eden"));
+		if (Ref) { ClassBtn->SetStyle(Ref->GetStyle()); }
+		UTextBlock* ClassTxt = Menu->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Txt_Btn_Tab_Class_Eden"));
+		ClassTxt->SetText(NSLOCTEXT("Eden", "ClassTab", "CLASS"));
+		if (RefText)
+		{
+			ClassTxt->SetFont(RefText->GetFont());
+			ClassTxt->SetColorAndOpacity(RefText->GetColorAndOpacity());
+			ClassTxt->SetJustification(ETextJustify::Center);
+		}
+		ClassBtn->AddChild(ClassTxt);
+		if (UHorizontalBoxSlot* ClassSlot = Tabs->AddChildToHorizontalBox(ClassBtn))
+		{
+			if (UHorizontalBoxSlot* RefSlot = Ref ? Cast<UHorizontalBoxSlot>(Ref->Slot) : nullptr)
+			{
+				ClassSlot->SetPadding(RefSlot->GetPadding());
+				ClassSlot->SetSize(RefSlot->GetSize());
+				ClassSlot->SetHorizontalAlignment(RefSlot->GetHorizontalAlignment());
+				ClassSlot->SetVerticalAlignment(RefSlot->GetVerticalAlignment());
+			}
+		}
+		ClassBtn->OnClicked.AddDynamic(this, &AEdenHUD::OpenClassMenu);
+
 		InjectedMenus.Add(Menu);
-		UE_LOG(LogTemp, Log, TEXT("EdenHUD: CONTROLS tab added to %s"), *Menu->GetName());
+		UE_LOG(LogTemp, Log, TEXT("EdenHUD: CONTROLS and CLASS tabs added to %s"), *Menu->GetName());
 	}
 }
 
@@ -330,6 +356,39 @@ void AEdenHUD::OpenControls()
 void AEdenHUD::CloseControls()
 {
 	if (ControlsWidget && ControlsWidget->IsInViewport()) { ControlsWidget->Close(); }
+}
+
+void AEdenHUD::OpenClassMenu()
+{
+	APlayerController* PC = PlayerOwner;
+	if (!PC) { return; }
+	if (!ClassMenuWidget)
+	{
+		ClassMenuWidget = CreateWidget<UEdenClassMenuWidget>(PC, UEdenClassMenuWidget::StaticClass());
+		if (!ClassMenuWidget) { return; }
+		ClassMenuWidget->OnClosed.AddUObject(this, &AEdenHUD::HandleClassMenuClosed);
+	}
+	if (!ClassMenuWidget->IsInViewport())
+	{
+		bCursorBeforeControls = PC->bShowMouseCursor;
+		ClassMenuWidget->AddToViewport(200);
+	}
+	ClassMenuWidget->Refresh();
+	FInputModeUIOnly Mode;
+	if (UButton* First = ClassMenuWidget->GetFirstFocusTarget()) { Mode.SetWidgetToFocus(First->TakeWidget()); }
+	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	PC->SetInputMode(Mode);
+	PC->bShowMouseCursor = true;
+}
+
+void AEdenHUD::CloseClassMenu()
+{
+	if (ClassMenuWidget && ClassMenuWidget->IsInViewport()) { ClassMenuWidget->Close(); }
+}
+
+void AEdenHUD::HandleClassMenuClosed()
+{
+	HandleControlsClosed();
 }
 
 void AEdenHUD::HandleControlsClosed()
