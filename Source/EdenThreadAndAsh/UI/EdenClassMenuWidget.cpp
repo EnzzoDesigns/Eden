@@ -179,36 +179,19 @@ void UEdenClassMenuWidget::BuildTree()
 
 	// Subtle dark readability scrim over full art backdrop
 	UBorder* Dim = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("BackdropDim"));
-	Dim->SetBrushColor(FLinearColor(0.015f, 0.018f, 0.032f, 0.42f));
+	Dim->SetBrushColor(FLinearColor(0.015f, 0.018f, 0.032f, 0.30f));
 	if (UCanvasPanelSlot* S = Root->AddChildToCanvas(Dim))
 	{
 		S->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
 		S->SetOffsets(FMargin(0.f));
 	}
 
-	// Top-right || PAUSED pill badge
-	UBorder* PausedBadge = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("PausedBadge"));
-	PausedBadge->SetBrush(Rounded(FLinearColor(0.03f, 0.035f, 0.055f, 0.92f), GoldTrim, 1.5f, 6.f));
-	PausedBadge->SetPadding(FMargin(16.f, 7.f));
-	UTextBlock* PausedTxt = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-	PausedTxt->SetText(FText::FromString(TEXT("||  PAUSED")));
-	PausedTxt->SetFont(Font("Bold", 13));
-	PausedTxt->SetColorAndOpacity(FSlateColor(Cream));
-	PausedBadge->AddChild(PausedTxt);
-	if (UCanvasPanelSlot* S = Root->AddChildToCanvas(PausedBadge))
-	{
-		S->SetAnchors(FAnchors(1.f, 0.f));
-		S->SetAlignment(FVector2D(1.f, 0.f));
-		S->SetPosition(FVector2D(-24.f, 18.f));
-		S->SetAutoSize(true);
-	}
-
-	// Centered main Warden container
+	// Centered main Warden container framed cleanly between the left Owl & right Guardian art flanks
 	USizeBox* CenterBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("CenterBox"));
-	CenterBox->SetWidthOverride(1080.f);
+	CenterBox->SetWidthOverride(1020.f);
 	if (UCanvasPanelSlot* S = Root->AddChildToCanvas(CenterBox))
 	{
-		S->SetAnchors(FAnchors(0.5f, 0.5f));
+		S->SetAnchors(FAnchors(0.5f, 0.56f));
 		S->SetAlignment(FVector2D(0.5f, 0.5f));
 		S->SetAutoSize(true);
 	}
@@ -577,13 +560,13 @@ void UEdenClassMenuWidget::Refresh()
 	const bool bOwl = IsOwlActive();
 	const FLinearColor ActiveAccent = bOwl ? OwlAccent : DeerAccent;
 
-	// Dynamic translucent frame & portrait highlight depending on selected character
+	// Dynamic frame & portrait highlight depending on selected character (0.97 alpha covers backdrop inner region cleanly)
 	if (MainFrameBorder)
 	{
 		const FLinearColor FrameBg = bOwl
-			? FLinearColor(0.036f, 0.025f, 0.070f, 0.82f)
-			: FLinearColor(0.022f, 0.038f, 0.034f, 0.82f);
-		MainFrameBorder->SetBrush(Rounded(FrameBg, bOwl ? OwlAccent : GoldTrim, 2.2f, 14.f));
+			? FLinearColor(0.032f, 0.022f, 0.062f, 0.97f)
+			: FLinearColor(0.020f, 0.035f, 0.032f, 0.97f);
+		MainFrameBorder->SetBrush(Rounded(FrameBg, bOwl ? OwlAccent : GoldTrim, 2.4f, 14.f));
 	}
 	if (HeroCardOwlBorder)
 	{
