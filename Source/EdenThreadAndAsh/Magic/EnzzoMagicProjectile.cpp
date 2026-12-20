@@ -1,5 +1,6 @@
 #include "Magic/EnzzoMagicProjectile.h"
 #include "Magic/EnzzoMagicStatusComponent.h"
+#include "Environment/EdenDestructibleComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
@@ -343,7 +344,18 @@ void AEnzzoMagicProjectile::Explode(const FVector& Point, const FVector& Normal,
 
 			// Splash damage is half of a direct hit (spells.ts line 438).
 			const float PropDamage = LabParams.Damage * Strength * (bIsDirect ? 1.0f : 0.5f);
-			if (MagicProp)
+			if (UEdenDestructibleComponent* EnvDest = HitActor->FindComponentByClass<UEdenDestructibleComponent>())
+			{
+				FEdenEnvDamageEvent EnvEv;
+				EnvEv.Channel = (LabKind == EEnzzoMagicLabSpell::Firebolt) ? EEdenDamageChannel::Fire : EEdenDamageChannel::Explosion;
+				EnvEv.RawAmount = PropDamage;
+				EnvEv.Origin = Point;
+				EnvEv.Direction = PushDir;
+				EnvEv.InstigatorController = GetInstigatorController();
+				EnvEv.DamageCauser = this;
+				EnvDest->ApplyEnvironmentalDamage(EnvEv);
+			}
+			else if (MagicProp)
 			{
 				MagicProp->ApplyMagicPropDamage(PropDamage, Point);
 			}

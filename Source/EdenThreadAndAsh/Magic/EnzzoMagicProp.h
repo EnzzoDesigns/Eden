@@ -9,6 +9,7 @@
 
 class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
+class UEdenDestructibleComponent;
 
 UENUM(BlueprintType)
 enum class EEnzzoMagicPropKind : uint8
@@ -17,7 +18,10 @@ enum class EEnzzoMagicPropKind : uint8
 	Pillar,
 	Rock,
 	TargetDummy,
-	Fragment
+	Fragment,
+	MetalCrate,
+	IceBlock,
+	FoliageCluster
 };
 
 UCLASS()
@@ -56,6 +60,10 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "MagicLab|Props")
 	TObjectPtr<UStaticMeshComponent> MeshComponent;
+
+	/** Shared environmental destruction component (Wood/Stone/Metal/Ice/Earth/Foliage). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Environment|Destruction")
+	TObjectPtr<UEdenDestructibleComponent> DestructibleComponent;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Props")
 	float CurrentHp = 1.5f;

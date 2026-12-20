@@ -1,6 +1,7 @@
 #include "Magic/EnzzoGravityField.h"
 #include "Magic/EnzzoMagicRules.h"
 #include "Magic/EnzzoMagicStatusComponent.h"
+#include "Environment/EdenDestructibleComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -31,6 +32,16 @@ AEnzzoGravityField::AEnzzoGravityField()
 	if (SphereFinder.Succeeded())
 	{
 		CoreMesh->SetStaticMesh(SphereFinder.Object);
+	}
+
+	EnergyRingMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SingularityRing"));
+	EnergyRingMesh->SetupAttachment(RootComponent);
+	EnergyRingMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	EnergyRingMesh->SetCastShadow(false);
+	EnergyRingMesh->SetRelativeScale3D(FVector(2.2f, 2.2f, 0.08f));
+	if (SphereFinder.Succeeded())
+	{
+		EnergyRingMesh->SetStaticMesh(SphereFinder.Object);
 	}
 
 	Effect = CreateDefaultSubobject<UNiagaraComponent>(TEXT("Distortion"));
@@ -78,6 +89,15 @@ void AEnzzoGravityField::BeginPlay()
 			Mat->SetVectorParameterValue(TEXT("EmissiveColor"), FLinearColor(0.45f, 0.22f, 0.95f, 1.0f));
 		}
 	}
+	if (EnergyRingMesh)
+	{
+		if (UMaterialInstanceDynamic* RingMat = EnergyRingMesh->CreateAndSetMaterialInstanceDynamic(0))
+		{
+			RingMat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(0.55f, 0.28f, 1.0f, 0.55f));
+			RingMat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.55f, 0.28f, 1.0f, 0.55f));
+			RingMat->SetVectorParameterValue(TEXT("EmissiveColor"), FLinearColor(1.4f, 0.65f, 3.0f, 1.0f));
+		}
+	}
 
 	GetWorldTimerManager().SetTimer(
 		PullTimer,
@@ -117,6 +137,11 @@ void AEnzzoGravityField::ApplyPull()
 	if (!World || bReleased)
 	{
 		return;
+	}
+
+	if (EnergyRingMesh)
+	{
+		EnergyRingMesh->AddLocalRotation(FRotator(18.0f, 38.0f, 12.0f));
 	}
 
 	TArray<FOverlapResult> Hits;
@@ -178,6 +203,16 @@ void AEnzzoGravityField::ApplyPull()
 			const FVector Tangential = FVector::CrossProduct(FVector::UpVector, Dir).GetSafeNormal();
 			const FVector PullVel = (Dir * 1100.0f + Tangential * 320.0f) * Falloff;
 			P->AddImpulse(PullVel * 0.22f, NAME_None, true);
+
+			if (UEdenDestructibleComponent* EnvDest = A->FindComponentByClass<UEdenDestructibleComponent>())
+			{
+				FEdenEnvDamageEvent GravEv;
+				GravEv.Channel = EEdenDamageChannel::Gravity;
+				GravEv.RawAmount = 0.08f * Falloff;
+				GravEv.Origin = Center;
+				GravEv.Direction = Dir;
+				EnvDest->ApplyEnvironmentalDamage(GravEv);
+			}
 		}
 	}
 }

@@ -42,6 +42,9 @@ protected:
 	TObjectPtr<UStaticMeshComponent> CoreMesh;
 
 	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UStaticMeshComponent> EnergyRingMesh;
+
+	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UNiagaraComponent> Effect;
 
 private:

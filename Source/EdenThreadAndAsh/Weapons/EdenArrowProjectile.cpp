@@ -1,11 +1,19 @@
 #include "Weapons/EdenArrowProjectile.h"
+#include "Bosses/EdenBossCharacter.h"
+#include "Environment/EdenDestructibleComponent.h"
+#include "Magic/EnzzoMagicStatusComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
-#include "Components/CapsuleComponent.h"
+#include "Engine/OverlapResult.h"
+#include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
-#include "Bosses/EdenBossCharacter.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "UObject/ConstructorHelpers.h"
 
 AEdenArrowProjectile::AEdenArrowProjectile()
 {
@@ -29,7 +37,34 @@ AEdenArrowProjectile::AEdenArrowProjectile()
 	ProjectileMovement->bShouldBounce = false;
 	ProjectileMovement->ProjectileGravityScale = 0.25f;
 
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> FI(TEXT("/Game/Magic/VFX/NS_Enzzo_FireImpact.NS_Enzzo_FireImpact"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> CI(TEXT("/Game/Magic/VFX/NS_Enzzo_FrostImpact.NS_Enzzo_FrostImpact"));
+	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> GA(TEXT("/Game/Magic/VFX/NS_Enzzo_MagicGather.NS_Enzzo_MagicGather"));
+	if (FI.Succeeded()) { FireVfx = FI.Object; }
+	if (CI.Succeeded()) { FrostVfx = CI.Object; }
+	if (GA.Succeeded()) { SparkVfx = GA.Object; }
+
 	InitialLifeSpan = 5.0f;
+}
+
+void AEdenArrowProjectile::ConfigureElementalArrow(EEdenWeaponElement InElement)
+{
+	ArrowElement = InElement;
+	RemainingPierces = (InElement == EEdenWeaponElement::Light) ? 1 : 0;
+
+	if (InElement == EEdenWeaponElement::Earth)
+	{
+		StaggerDamage *= 1.75f;
+	}
+	if (ArrowMesh)
+	{
+		if (UMaterialInstanceDynamic* Mat = ArrowMesh->CreateAndSetMaterialInstanceDynamic(0))
+		{
+			const FLinearColor Col = FEdenDeerCombatRules::ColorForElement(InElement);
+			Mat->SetVectorParameterValue(TEXT("BaseColor"), Col);
+			Mat->SetVectorParameterValue(TEXT("EmissiveColor"), Col * 2.5f);
+		}
+	}
 }
 
 void AEdenArrowProjectile::BeginPlay()
@@ -70,5 +105,152 @@ void AEdenArrowProjectile::OnHit(UPrimitiveComponent* HitComp, AActor* OtherActo
 		Boss->ApplyStaggerDamage(StaggerDamage);
 	}
 
+	ApplyElementalImpact(OtherActor, OtherComp, Hit);
+
+	// Light arrows pierce 1 target before destroying
+	if (RemainingPierces > 0 && OtherActor->IsA(APawn::StaticClass()))
+	{
+		--RemainingPierces;
+		CollisionComp->IgnoreActorWhenMoving(OtherActor, true);
+		return;
+	}
+
 	Destroy();
+}
+
+void AEdenArrowProjectile::ApplyElementalImpact(AActor* HitActor, UPrimitiveComponent* HitComp, const FHitResult& Hit)
+{
+	UWorld* World = GetWorld();
+	if (!World || !HitActor)
+	{
+		return;
+	}
+
+	const FVector VelDir = GetVelocity().GetSafeNormal(UE_SMALL_NUMBER, GetActorForwardVector());
+
+	// 1. Shared environmental damage (focused, lighter than Owl spells)
+	if (UEdenDestructibleComponent* EnvDest = HitActor->FindComponentByClass<UEdenDestructibleComponent>())
+	{
+		FEdenEnvDamageEvent EnvEv;
+		EnvEv.Channel = FEdenDeerCombatRules::DamageChannelForElement(ArrowElement);
+		EnvEv.RawAmount = (ArrowElement == EEdenWeaponElement::Earth) ? 1.6f : 0.85f;
+		EnvEv.Origin = Hit.ImpactPoint;
+		EnvEv.Direction = VelDir;
+		EnvEv.ImpulseCm = (ArrowElement == EEdenWeaponElement::Earth) ? 1600.0f : 450.0f;
+		EnvEv.InstigatorController = GetInstigatorController();
+		EnvEv.DamageCauser = this;
+		EnvDest->ApplyEnvironmentalDamage(EnvEv);
+	}
+
+	// 2. Focused elemental arrow reactions
+	auto GetOrAddStatus = [](AActor* Target) -> UEnzzoMagicStatusComponent*
+	{
+		UEnzzoMagicStatusComponent* S = Target->FindComponentByClass<UEnzzoMagicStatusComponent>();
+		if (!S)
+		{
+			S = NewObject<UEnzzoMagicStatusComponent>(Target);
+			Target->AddInstanceComponent(S);
+			S->RegisterComponent();
+		}
+		return S;
+	};
+
+	switch (ArrowElement)
+	{
+	case EEdenWeaponElement::Fire:
+		if (FireVfx)
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FireVfx, Hit.ImpactPoint, Hit.ImpactNormal.Rotation(), FVector(0.65f));
+		}
+		if (HitActor->IsA(APawn::StaticClass()))
+		{
+			if (UEnzzoMagicStatusComponent* S = GetOrAddStatus(HitActor))
+			{
+				S->ApplyBurn(GetInstigatorController(), 4.0f, 3, 0.9f);
+			}
+		}
+		break;
+
+	case EEdenWeaponElement::Ice:
+		if (FrostVfx)
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FrostVfx, Hit.ImpactPoint, Hit.ImpactNormal.Rotation(), FVector(0.7f));
+		}
+		if (UEnzzoMagicStatusComponent* S = GetOrAddStatus(HitActor))
+		{
+			S->ApplyFrostChill(0.45f, 0.55f, 2.2f, HitComp);
+		}
+		break;
+
+	case EEdenWeaponElement::Lightning:
+	{
+		if (SparkVfx)
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, SparkVfx, Hit.ImpactPoint, FRotator::ZeroRotator, FVector(0.8f));
+		}
+		// Chain to up to 2 nearby enemies/conductive metal objects within 500cm
+		TArray<FOverlapResult> Overlaps;
+		FCollisionObjectQueryParams ObjParams;
+		ObjParams.AddObjectTypesToQuery(ECC_Pawn);
+		ObjParams.AddObjectTypesToQuery(ECC_PhysicsBody);
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(EnzzoLightningArrowChain), false, this);
+		if (GetOwner()) { Query.AddIgnoredActor(GetOwner()); }
+		Query.AddIgnoredActor(HitActor);
+		World->OverlapMultiByObjectType(Overlaps, Hit.ImpactPoint, FQuat::Identity, ObjParams, FCollisionShape::MakeSphere(500.0f), Query);
+
+		int32 Chained = 0;
+		TSet<AActor*> Seen;
+		for (const FOverlapResult& O : Overlaps)
+		{
+			AActor* Near = O.GetActor();
+			if (!Near || Seen.Contains(Near)) { continue; }
+			Seen.Add(Near);
+			if (Near->IsA(APawn::StaticClass()))
+			{
+				UGameplayStatics::ApplyDamage(Near, BaseDamage * 0.5f, GetInstigatorController(), this, nullptr);
+				if (++Chained >= 2) { break; }
+			}
+			else if (UEdenDestructibleComponent* NearDest = Near->FindComponentByClass<UEdenDestructibleComponent>())
+			{
+				if (FEdenEnvMaterialRules::ConductsElectricity(NearDest->MaterialType))
+				{
+					FEdenEnvDamageEvent ChainEv;
+					ChainEv.Channel = EEdenDamageChannel::Lightning;
+					ChainEv.RawAmount = 0.7f;
+					ChainEv.Origin = Hit.ImpactPoint;
+					ChainEv.InstigatorController = GetInstigatorController();
+					ChainEv.DamageCauser = this;
+					NearDest->ApplyEnvironmentalDamage(ChainEv);
+					if (++Chained >= 2) { break; }
+				}
+			}
+		}
+		break;
+	}
+
+	case EEdenWeaponElement::Light:
+		if (SparkVfx)
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, SparkVfx, Hit.ImpactPoint, FRotator::ZeroRotator, FVector(0.85f));
+		}
+		if (HitActor->IsA(APawn::StaticClass()))
+		{
+			// Brief disorient/blind slow (1.5s)
+			if (UEnzzoMagicStatusComponent* S = GetOrAddStatus(HitActor))
+			{
+				S->ApplySlow(0.35f, 1.5f);
+			}
+		}
+		break;
+
+	case EEdenWeaponElement::Earth:
+		if (ACharacter* Enemy = Cast<ACharacter>(HitActor))
+		{
+			Enemy->LaunchCharacter(VelDir * 650.0f + FVector(0.f, 0.f, 180.f), true, false);
+		}
+		break;
+
+	default:
+		break;
+	}
 }

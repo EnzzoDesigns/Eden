@@ -1,5 +1,6 @@
 #include "Characters/EdenPlayerCharacter.h"
 #include "Magic/EnzzoMagicComponent.h"
+#include "Weapons/EdenDeerCombatComponent.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -55,6 +56,7 @@ AEdenPlayerCharacter::AEdenPlayerCharacter()
 	CurrentStamina = MaxStamina;
 	ArrowProjectileClass = AEdenArrowProjectile::StaticClass();
 	MagicComponent = CreateDefaultSubobject<UEnzzoMagicComponent>(TEXT("EnzzoMagic"));
+	DeerCombatComponent = CreateDefaultSubobject<UEdenDeerCombatComponent>(TEXT("DeerCombat"));
 
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SnowDecalFinder(TEXT("/Game/Maps/Eden_World_v1_3_Assets/FrostPeaks/M_SnowTrailDecal.M_SnowTrailDecal"));
 	if (SnowDecalFinder.Succeeded())
@@ -232,6 +234,11 @@ void AEdenPlayerCharacter::StartFireBow()
 		MagicComponent->BeginCast();
 		return;
 	}
+	if (!bCanUseMagic && DeerCombatComponent && DeerCombatComponent->GetActiveClass() != EEdenDeerClass::Archer)
+	{
+		DeerCombatComponent->PerformMeleeStrike();
+		return;
+	}
 	bIsAiming = true;
 	ChargeTime = 0.0f;
 	GetCharacterMovement()->MaxWalkSpeed = 250.f; // Slower movement while drawing bow
@@ -368,6 +375,15 @@ void AEdenPlayerCharacter::SpawnArrow(float DamageMultiplier, float SpeedMultipl
 	{
 		Projectile->BaseDamage *= DamageMultiplier;
 		Projectile->StaggerDamage *= DamageMultiplier;
+		if (DeerCombatComponent && !bCanUseMagic)
+		{
+			const EEdenWeaponElement Elem = DeerCombatComponent->ConsumeArrowElement();
+			if (Elem != EEdenWeaponElement::None)
+			{
+				Projectile->ConfigureElementalArrow(Elem);
+			}
+			DeerCombatComponent->AddClassXP(EEdenDeerClass::Archer, 6);
+		}
 	}
 }
 

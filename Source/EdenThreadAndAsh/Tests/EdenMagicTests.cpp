@@ -7,6 +7,8 @@
 #include "Magic/EnzzoRuneRecognizer.h"
 #include "Magic/EnzzoMagicProp.h"
 #include "Magic/EnzzoMagicPropSubsystem.h"
+#include "Environment/EdenEnvironmentTypes.h"
+#include "Weapons/EdenWeaponTypes.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -184,6 +186,57 @@ bool FEdenMagicPhase4RulesTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("explosion half charge"), FEnzzoMagicRules::ExplosionChargeLevel(FEnzzoMagicLabConfig::ExplosionChargeTimeSec * 0.5f), 0.5f, 1e-4f);
 	TestEqual(TEXT("explosion full charge"), FEnzzoMagicRules::ExplosionChargeLevel(FEnzzoMagicLabConfig::ExplosionChargeTimeSec), 1.0f, 1e-4f);
 	TestTrue(TEXT("explosion breaks stone pillar"), FEnzzoMagicRules::ApplyPropDamage(FEnzzoMagicLabConfig::PillarHp, FEnzzoMagicLabConfig::ExplosionParams().Damage).bBroken);
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEdenPhase5EnvDestructionTest, "Eden.Magic.Phase5EnvDestruction", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FEdenPhase5EnvDestructionTest::RunTest(const FString& Parameters)
+{
+	// Material resistances & reactions
+	TestTrue(TEXT("wood weak to fire"), FEdenEnvMaterialRules::ResistanceMultiplier(EEdenEnvMaterial::Wood, EEdenDamageChannel::Fire, false) > 1.5f);
+	TestTrue(TEXT("wood can ignite"), FEdenEnvMaterialRules::CanIgnite(EEdenEnvMaterial::Wood));
+	TestTrue(TEXT("foliage can ignite and reacts to wind"), FEdenEnvMaterialRules::CanIgnite(EEdenEnvMaterial::Foliage) && FEdenEnvMaterialRules::ReactsToWind(EEdenEnvMaterial::Foliage));
+	TestTrue(TEXT("stone resists fire"), FEdenEnvMaterialRules::ResistanceMultiplier(EEdenEnvMaterial::Stone, EEdenDamageChannel::Fire, false) < 0.3f);
+	TestTrue(TEXT("frozen stone takes brittle 2x bonus vs physical"),
+		FEdenEnvMaterialRules::ResistanceMultiplier(EEdenEnvMaterial::Stone, EEdenDamageChannel::Physical, true) >
+		FEdenEnvMaterialRules::ResistanceMultiplier(EEdenEnvMaterial::Stone, EEdenDamageChannel::Physical, false) * 1.9f);
+	TestTrue(TEXT("metal conducts electricity"), FEdenEnvMaterialRules::ConductsElectricity(EEdenEnvMaterial::Metal));
+	TestTrue(TEXT("ice melts rapidly from fire"), FEdenEnvMaterialRules::ResistanceMultiplier(EEdenEnvMaterial::Ice, EEdenDamageChannel::Fire, false) >= 2.5f);
+	TestEqual(TEXT("ice immune to frost"), FEdenEnvMaterialRules::ResistanceMultiplier(EEdenEnvMaterial::Ice, EEdenDamageChannel::Frost, false), 0.0f);
+
+	// Cut tiers: Wood=1 (Arc), Stone=2 (SpatialCleave), Metal=3 (DimensionalSlash)
+	TestEqual(TEXT("wood cut tier 1"), FEdenEnvMaterialRules::RequiredCutTier(EEdenEnvMaterial::Wood), 1);
+	TestEqual(TEXT("stone cut tier 2"), FEdenEnvMaterialRules::RequiredCutTier(EEdenEnvMaterial::Stone), 2);
+	TestEqual(TEXT("metal cut tier 3"), FEdenEnvMaterialRules::RequiredCutTier(EEdenEnvMaterial::Metal), 3);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEdenPhase5DeerMasteryTest, "Eden.Magic.Phase5DeerMastery", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FEdenPhase5DeerMasteryTest::RunTest(const FString& Parameters)
+{
+	FEdenWeaponMasteryState State;
+	State.InitDefaults();
+
+	// Level 1 Arc Slash unlocked by default; Level 2 & 3 locked until XP thresholds
+	TestTrue(TEXT("Arc Slash unlocked at Lv 1"), State.IsSlashUnlocked(EEdenSlashAbility::ArcSlash));
+	TestFalse(TEXT("Spatial Cleave locked at Lv 1"), State.IsSlashUnlocked(EEdenSlashAbility::SpatialCleave));
+	TestFalse(TEXT("Dimensional Slash locked at Lv 1"), State.IsSlashUnlocked(EEdenSlashAbility::DimensionalSlash));
+
+	FEdenDeerCombatRules::AddSlashXP(State, 100);
+	TestTrue(TEXT("Spatial Cleave unlocked at 100 XP"), State.IsSlashUnlocked(EEdenSlashAbility::SpatialCleave));
+	TestFalse(TEXT("Dimensional Slash still locked at 100 XP"), State.IsSlashUnlocked(EEdenSlashAbility::DimensionalSlash));
+
+	FEdenDeerCombatRules::AddSlashXP(State, 150);
+	TestTrue(TEXT("Dimensional Slash unlocked at 250 XP"), State.IsSlashUnlocked(EEdenSlashAbility::DimensionalSlash));
+
+	// Slash power & resource progression scales monotonically
+	TestTrue(TEXT("Dimensional > Spatial > Arc damage"),
+		FEdenDeerCombatRules::SlashEnemyDamage(EEdenSlashAbility::DimensionalSlash) > FEdenDeerCombatRules::SlashEnemyDamage(EEdenSlashAbility::SpatialCleave) &&
+		FEdenDeerCombatRules::SlashEnemyDamage(EEdenSlashAbility::SpatialCleave) > FEdenDeerCombatRules::SlashEnemyDamage(EEdenSlashAbility::ArcSlash));
+	TestTrue(TEXT("Dimensional > Spatial > Arc cooldown"),
+		FEdenDeerCombatRules::SlashCooldown(EEdenSlashAbility::DimensionalSlash) > FEdenDeerCombatRules::SlashCooldown(EEdenSlashAbility::SpatialCleave) &&
+		FEdenDeerCombatRules::SlashCooldown(EEdenSlashAbility::SpatialCleave) > FEdenDeerCombatRules::SlashCooldown(EEdenSlashAbility::ArcSlash));
 
 	return true;
 }

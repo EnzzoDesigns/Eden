@@ -3,6 +3,7 @@
 #include "Magic/EnzzoGravityField.h"
 #include "Magic/EnzzoGrimoireActor.h"
 #include "Magic/EnzzoMagicStatusComponent.h"
+#include "Environment/EdenDestructibleComponent.h"
 #include "Characters/EdenPlayerCharacter.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -1216,6 +1217,16 @@ bool UEnzzoMagicComponent::CastWind()
 			const float ImpulseCm = FEnzzoMagicLabConfig::WindImpulse * Strength * 100.0f * 18.0f;
 			Prim->AddImpulse(PushDir * ImpulseCm, NAME_None, false);
 		}
+
+		if (UEdenDestructibleComponent* EnvDest = HitActor->FindComponentByClass<UEdenDestructibleComponent>())
+		{
+			FEdenEnvDamageEvent WindEv;
+			WindEv.Channel = EEdenDamageChannel::Wind;
+			WindEv.RawAmount = 0.4f * Strength;
+			WindEv.Origin = Origin;
+			WindEv.Direction = PushDir;
+			EnvDest->ApplyEnvironmentalDamage(WindEv);
+		}
 	}
 
 	if (GatherVfx)
@@ -1377,6 +1388,16 @@ void UEnzzoMagicComponent::FrostStreamTick()
 			{
 				UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FrostImpact, Center);
 			}
+		}
+
+		if (UEdenDestructibleComponent* EnvDest = HitActor->FindComponentByClass<UEdenDestructibleComponent>())
+		{
+			FEdenEnvDamageEvent FrostEv;
+			FrostEv.Channel = EEdenDamageChannel::Frost;
+			FrostEv.RawAmount = 0.15f;
+			FrostEv.Origin = Origin;
+			FrostEv.Direction = AimDir;
+			EnvDest->ApplyEnvironmentalDamage(FrostEv);
 		}
 	}
 }
@@ -1553,7 +1574,18 @@ void UEnzzoMagicComponent::DetonateExplosion()
 			PhysPrim->AddImpulse(PushDir * ImpulseCm, NAME_None, false);
 		}
 
-		if (MagicProp)
+		if (UEdenDestructibleComponent* EnvDest = HitActor->FindComponentByClass<UEdenDestructibleComponent>())
+		{
+			FEdenEnvDamageEvent ExpEv;
+			ExpEv.Channel = EEdenDamageChannel::Explosion;
+			ExpEv.RawAmount = Params.Damage * Strength;
+			ExpEv.Origin = Center;
+			ExpEv.Direction = PushDir;
+			ExpEv.InstigatorController = InstigatorCtrl;
+			ExpEv.DamageCauser = OwnerActor;
+			EnvDest->ApplyEnvironmentalDamage(ExpEv);
+		}
+		else if (MagicProp)
 		{
 			MagicProp->ApplyMagicPropDamage(Params.Damage * Strength, Center);
 		}
@@ -1698,7 +1730,7 @@ void UEnzzoMagicComponent::UpdateVisualHelpers(float DeltaTime)
 		}
 	}
 
-	// Ground sigil disc expanding during Explosion charge
+	// Ground sigil disc expanding and rotating during Explosion charge
 	if (ExplosionSigilMesh)
 	{
 		ExplosionSigilMesh->SetVisibility(bChargingExplosion);
@@ -1708,6 +1740,7 @@ void UEnzzoMagicComponent::UpdateVisualHelpers(float DeltaTime)
 			const float RadiusCm = FEnzzoMagicLabConfig::ExplosionRadiusM * FEnzzoMagicLabConfig::MetersToCm * (0.25f + 0.75f * Level);
 			ExplosionSigilMesh->SetWorldLocation(ExplosionTargetPoint + FVector(0.0f, 0.0f, 8.0f));
 			ExplosionSigilMesh->SetWorldScale3D(FVector(RadiusCm / 50.0f, RadiusCm / 50.0f, 0.06f));
+			ExplosionSigilMesh->AddLocalRotation(FRotator(0.0f, 120.0f * DeltaTime, 0.0f));
 		}
 	}
 }

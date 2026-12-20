@@ -94,6 +94,10 @@ public:
 	UFUNCTION(Exec) void EdenMagicSpawnArena();
 	UFUNCTION(Exec) void EdenMagicResetArena();
 	UFUNCTION(Exec) void EdenSwitchHero();
+	UFUNCTION(Exec) void EdenDeerClass(int32 ClassIndex);
+	UFUNCTION(Exec) void EdenDeerElement(int32 ElementIndex);
+	UFUNCTION(Exec) void EdenDeerSlash(int32 SlashLevel);
+	UFUNCTION(Exec) void EdenDeerUnlockSlashes();
 
 protected:
 	virtual void BeginPlay() override;

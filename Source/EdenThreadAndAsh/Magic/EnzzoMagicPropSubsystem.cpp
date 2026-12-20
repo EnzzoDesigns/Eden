@@ -148,7 +148,12 @@ void UEnzzoMagicPropSubsystem::SpawnTestArenaProps(const FVector& Origin)
 	}
 
 	// 1 Target Dummy straight ahead
-	SpawnProp(EEnzzoMagicPropKind::TargetDummy, GroundOrigin + FVector(700.f, 0.f, 110.f), true, 110.0f);
+	SpawnProp(EEnzzoMagicPropKind::TargetDummy, GroundOrigin + FVector(700.f, 0.f, 110.f), true, 110.f);
+
+	// Phase 5 Material Showcase props (Metal, Ice, Foliage) beside the arena
+	SpawnProp(EEnzzoMagicPropKind::MetalCrate,     GroundOrigin + FVector(700.f, -260.f, 55.f), true, 55.f);
+	SpawnProp(EEnzzoMagicPropKind::IceBlock,       GroundOrigin + FVector(700.f,  260.f, 58.f), true, 58.f);
+	SpawnProp(EEnzzoMagicPropKind::FoliageCluster, GroundOrigin + FVector(420.f,  320.f, 55.f), true, 55.f);
 }
 
 void UEnzzoMagicPropSubsystem::ResetTestArenaProps()

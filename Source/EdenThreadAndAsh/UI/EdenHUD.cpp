@@ -32,6 +32,7 @@
 #include "Magic/EnzzoMagicPropSubsystem.h"
 #include "Characters/EdenPlayerCharacter.h"
 #include "Characters/EdenOwlMageCharacter.h"
+#include "Weapons/EdenDeerCombatComponent.h"
 
 namespace
 {
@@ -571,5 +572,49 @@ void AEdenHUD::EdenSwitchHero()
 			Magic->SetMagicStanceActive(true);
 		}
 		UE_LOG(LogTemp, Log, TEXT("EdenSwitchHero: Possessed Owl Mage (%s)"), *OwlMage->GetName());
+	}
+}
+
+void AEdenHUD::EdenDeerClass(int32 ClassIndex)
+{
+	if (APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr)
+	{
+		if (UEdenDeerCombatComponent* DC = P->FindComponentByClass<UEdenDeerCombatComponent>())
+		{
+			DC->SwitchCombatClass(static_cast<EEdenDeerClass>(FMath::Clamp(ClassIndex, 0, 2)));
+		}
+	}
+}
+
+void AEdenHUD::EdenDeerElement(int32 ElementIndex)
+{
+	if (APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr)
+	{
+		if (UEdenDeerCombatComponent* DC = P->FindComponentByClass<UEdenDeerCombatComponent>())
+		{
+			DC->SetActiveElement(static_cast<EEdenWeaponElement>(FMath::Clamp(ElementIndex, 0, 5)));
+		}
+	}
+}
+
+void AEdenHUD::EdenDeerSlash(int32 SlashLevel)
+{
+	if (APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr)
+	{
+		if (UEdenDeerCombatComponent* DC = P->FindComponentByClass<UEdenDeerCombatComponent>())
+		{
+			DC->CastSlashAbility(static_cast<EEdenSlashAbility>(FMath::Clamp(SlashLevel, 1, 3)));
+		}
+	}
+}
+
+void AEdenHUD::EdenDeerUnlockSlashes()
+{
+	if (APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr)
+	{
+		if (UEdenDeerCombatComponent* DC = P->FindComponentByClass<UEdenDeerCombatComponent>())
+		{
+			DC->UnlockAllSlashAbilities();
+		}
 	}
 }

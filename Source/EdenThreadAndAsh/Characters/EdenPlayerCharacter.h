@@ -16,6 +16,7 @@ class UMaterialInterface;
 class UMaterialParameterCollection;
 class UDecalComponent;
 class UEnzzoMagicComponent;
+class UEdenDeerCombatComponent;
 
 UCLASS()
 class EDENTHREADANDASH_API AEdenPlayerCharacter : public ACharacter
@@ -44,6 +45,10 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Magic")
 	TObjectPtr<UEnzzoMagicComponent> MagicComponent;
+
+	/** Deer-only Weapon Mastery, Class Switching (Archer/Dagger/Sword), and 3 Slash abilities. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Deer")
+	TObjectPtr<UEdenDeerCombatComponent> DeerCombatComponent;
 
 	/** Magic is reserved for the Owl Mage hero (false on Deer Archer, true on AEdenOwlMageCharacter). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Magic")

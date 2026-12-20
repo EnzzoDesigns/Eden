@@ -2,6 +2,7 @@
 #include "Magic/EnzzoMagicPropSubsystem.h"
 #include "Magic/EnzzoMagicRules.h"
 #include "Magic/EnzzoMagicComponent.h"
+#include "Environment/EdenDestructibleComponent.h"
 #include "Characters/EdenPlayerCharacter.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -30,6 +31,8 @@ AEnzzoMagicProp::AEnzzoMagicProp()
 	MeshComponent->SetLinearDamping(0.08f);
 	MeshComponent->SetAngularDamping(0.35f);
 	MeshComponent->BodyInstance.bUseCCD = true;
+
+	DestructibleComponent = CreateDefaultSubobject<UEdenDestructibleComponent>(TEXT("EnvDestructible"));
 }
 
 void AEnzzoMagicProp::BeginPlay()
@@ -110,10 +113,57 @@ void AEnzzoMagicProp::ConfigurePreset(EEnzzoMagicPropKind InKind)
 		if (CubeMesh) { MeshComponent->SetStaticMesh(CubeMesh); }
 		break;
 
+	case EEnzzoMagicPropKind::MetalCrate:
+		PropLabel = TEXT("Metal crate");
+		SizeCm = FVector(110.0f, 110.0f, 110.0f);
+		MaxHp = 5.0f;
+		CurrentHp = MaxHp;
+		bFragile = true;
+		BaseColor = FEdenEnvMaterialRules::DefaultTintForMaterial(EEdenEnvMaterial::Metal);
+		MassKg = 95.0f;
+		if (CubeMesh) { MeshComponent->SetStaticMesh(CubeMesh); }
+		break;
+
+	case EEnzzoMagicPropKind::IceBlock:
+		PropLabel = TEXT("Ice block");
+		SizeCm = FVector(115.0f, 115.0f, 115.0f);
+		MaxHp = 2.0f;
+		CurrentHp = MaxHp;
+		bFragile = true;
+		BaseColor = FEdenEnvMaterialRules::DefaultTintForMaterial(EEdenEnvMaterial::Ice);
+		MassKg = 45.0f;
+		if (CubeMesh) { MeshComponent->SetStaticMesh(CubeMesh); }
+		break;
+
+	case EEnzzoMagicPropKind::FoliageCluster:
+		PropLabel = TEXT("Foliage brush");
+		SizeCm = FVector(130.0f, 130.0f, 110.0f);
+		MaxHp = 1.0f;
+		CurrentHp = MaxHp;
+		bFragile = true;
+		BaseColor = FEdenEnvMaterialRules::DefaultTintForMaterial(EEdenEnvMaterial::Foliage);
+		MassKg = 12.0f;
+		if (SphereMesh) { MeshComponent->SetStaticMesh(SphereMesh); }
+		break;
+
 	default:
 		PropLabel = TEXT("Fragment");
 		bFragile = false;
 		break;
+	}
+
+	if (DestructibleComponent)
+	{
+		switch (InKind)
+		{
+		case EEnzzoMagicPropKind::Crate:          DestructibleComponent->ConfigureMaterial(EEdenEnvMaterial::Wood, MaxHp, FIntVector(2, 1, 3), true); break;
+		case EEnzzoMagicPropKind::Pillar:         DestructibleComponent->ConfigureMaterial(EEdenEnvMaterial::Stone, MaxHp, FIntVector(1, 1, 4), true); break;
+		case EEnzzoMagicPropKind::Rock:           DestructibleComponent->ConfigureMaterial(EEdenEnvMaterial::Earth, 6.0f, FIntVector(2, 1, 2), true); break;
+		case EEnzzoMagicPropKind::MetalCrate:     DestructibleComponent->ConfigureMaterial(EEdenEnvMaterial::Metal, MaxHp, FIntVector(2, 1, 2), true); break;
+		case EEnzzoMagicPropKind::IceBlock:       DestructibleComponent->ConfigureMaterial(EEdenEnvMaterial::Ice, MaxHp, FIntVector(2, 2, 2), true); break;
+		case EEnzzoMagicPropKind::FoliageCluster: DestructibleComponent->ConfigureMaterial(EEdenEnvMaterial::Foliage, MaxHp, FIntVector(2, 1, 2), true); break;
+		default: break;
+		}
 	}
 
 	HalfExtentsCm = SizeCm * 0.5f;
