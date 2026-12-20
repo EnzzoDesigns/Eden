@@ -32,6 +32,11 @@ private:
 	TWeakObjectPtr<UEnzzoMagicComponent> CachedMagic;
 
 	UPROPERTY(Transient) TObjectPtr<UBorder> RootPanel;
+	UPROPERTY(Transient) TObjectPtr<UBorder> CrosshairDot;
+	UPROPERTY(Transient) TObjectPtr<UBorder> CrosshairTop;
+	UPROPERTY(Transient) TObjectPtr<UBorder> CrosshairBottom;
+	UPROPERTY(Transient) TObjectPtr<UBorder> CrosshairLeft;
+	UPROPERTY(Transient) TObjectPtr<UBorder> CrosshairRight;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> HeaderText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> SpellSlotsText;
 	UPROPERTY(Transient) TObjectPtr<UProgressBar> ChargeBar;

@@ -46,6 +46,27 @@ void UEdenMagicHudWidget::BuildTree()
 	UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("MagicHudRoot"));
 	WidgetTree->RootWidget = Root;
 
+	// Center-screen aiming crosshair (collapsed outside Magic Stance)
+	auto MakePip = [this, Root](const TCHAR* Name, FVector2D Offset, FVector2D Size) -> UBorder*
+	{
+		UBorder* B = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), Name);
+		B->SetBrushColor(Cream);
+		B->SetVisibility(ESlateVisibility::Collapsed);
+		if (UCanvasPanelSlot* S = Root->AddChildToCanvas(B))
+		{
+			S->SetAnchors(FAnchors(0.5f, 0.5f));
+			S->SetAlignment(FVector2D(0.5f, 0.5f));
+			S->SetPosition(Offset);
+			S->SetSize(Size);
+		}
+		return B;
+	};
+	CrosshairDot    = MakePip(TEXT("CrosshairDot"),    FVector2D(0.f, 0.f),    FVector2D(4.f, 4.f));
+	CrosshairTop    = MakePip(TEXT("CrosshairTop"),    FVector2D(0.f, -10.f),  FVector2D(2.f, 7.f));
+	CrosshairBottom = MakePip(TEXT("CrosshairBottom"), FVector2D(0.f, 10.f),   FVector2D(2.f, 7.f));
+	CrosshairLeft   = MakePip(TEXT("CrosshairLeft"),   FVector2D(-10.f, 0.f),  FVector2D(7.f, 2.f));
+	CrosshairRight  = MakePip(TEXT("CrosshairRight"),  FVector2D(10.f, 0.f),   FVector2D(7.f, 2.f));
+
 	USizeBox* Box = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("MagicHudSize"));
 	Box->SetWidthOverride(420.0f);
 	if (UCanvasPanelSlot* Slot = Root->AddChildToCanvas(Box))
@@ -129,11 +150,24 @@ void UEdenMagicHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 	}
 
 	const FEnzzoMagicHudState State = Magic->GetMagicHudState();
+	auto SetCrosshairVis = [this](ESlateVisibility Vis, const FLinearColor& Color)
+	{
+		for (UBorder* Pip : { CrosshairDot.Get(), CrosshairTop.Get(), CrosshairBottom.Get(), CrosshairLeft.Get(), CrosshairRight.Get() })
+		{
+			if (Pip)
+			{
+				Pip->SetVisibility(Vis);
+				Pip->SetBrushColor(Color);
+			}
+		}
+	};
+
 	if (!State.bMagicStanceActive)
 	{
 		if (RootPanel->GetVisibility() != ESlateVisibility::Collapsed)
 		{
 			RootPanel->SetVisibility(ESlateVisibility::Collapsed);
+			SetCrosshairVis(ESlateVisibility::Collapsed, EdenMagicHudStyle::Cream);
 		}
 		return;
 	}
@@ -142,6 +176,11 @@ void UEdenMagicHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 	{
 		RootPanel->SetVisibility(ESlateVisibility::Visible);
 	}
+
+	const FLinearColor ReticleColor = !State.HoldingLabel.IsEmpty()
+		? FLinearColor::White
+		: (State.bCharging ? EdenMagicHudStyle::Violet : (!State.TargetLabel.IsEmpty() ? EdenMagicHudStyle::Cyan : EdenMagicHudStyle::Cream));
+	SetCrosshairVis(ESlateVisibility::Visible, ReticleColor);
 
 	if (SpellSlotsText && State.CooldownFractions.Num() >= 3)
 	{

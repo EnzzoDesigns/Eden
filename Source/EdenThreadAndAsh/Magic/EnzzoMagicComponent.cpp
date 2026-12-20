@@ -652,10 +652,16 @@ FVector UEnzzoMagicComponent::GetCastOriginWorld() const
 {
 	if (const ACharacter* Char = Cast<ACharacter>(GetOwner()))
 	{
+		FVector FlatFwd(AimDir.X, AimDir.Y, 0.0f);
+		if (!FlatFwd.Normalize())
+		{
+			FlatFwd = Char->GetActorForwardVector();
+		}
+		const FVector FlatRight = FVector::CrossProduct(FVector::UpVector, FlatFwd).GetSafeNormal();
 		return Char->GetActorLocation()
-			+ Char->GetActorForwardVector() * 65.0f
-			+ Char->GetActorRightVector() * 22.0f
-			+ FVector(0.0f, 0.0f, 55.0f);
+			+ FlatFwd * 65.0f
+			+ FlatRight * 28.0f
+			+ FVector(0.0f, 0.0f, 52.0f);
 	}
 	return GetOwner() ? GetOwner()->GetActorLocation() : FVector::ZeroVector;
 }
@@ -671,21 +677,9 @@ void UEnzzoMagicComponent::UpdateAim()
 
 	FVector CamLoc = OwnerActor->GetActorLocation() + FVector(0.0f, 0.0f, 70.0f);
 	FVector CamDir = OwnerActor->GetActorForwardVector();
-	float ArmLen = 400.0f;
 
-	if (const AEdenPlayerCharacter* EdenChar = Cast<AEdenPlayerCharacter>(OwnerActor))
-	{
-		if (EdenChar->FollowCamera)
-		{
-			CamLoc = EdenChar->FollowCamera->GetComponentLocation();
-			CamDir = EdenChar->FollowCamera->GetForwardVector();
-		}
-		if (EdenChar->CameraBoom)
-		{
-			ArmLen = EdenChar->CameraBoom->TargetArmLength;
-		}
-	}
-	else if (const APawn* Pawn = Cast<APawn>(OwnerActor))
+	// Use the exact rendered player camera viewpoint so the trace matches the center-screen crosshair.
+	if (const APawn* Pawn = Cast<APawn>(OwnerActor))
 	{
 		if (const APlayerController* PC = Cast<APlayerController>(Pawn->GetController()))
 		{
@@ -694,14 +688,28 @@ void UEnzzoMagicComponent::UpdateAim()
 			CamDir = ViewRot.Vector();
 		}
 	}
+	else if (const AEdenPlayerCharacter* EdenChar = Cast<AEdenPlayerCharacter>(OwnerActor))
+	{
+		if (EdenChar->FollowCamera)
+		{
+			CamLoc = EdenChar->FollowCamera->GetComponentLocation();
+			CamDir = EdenChar->FollowCamera->GetForwardVector();
+		}
+	}
 
 	AimDir = CamDir.GetSafeNormal();
-	AimOrigin = CamLoc + AimDir * (ArmLen * 0.85f);
+	// Start the aim ray just past the character plane along the camera ray so objects behind the player never steal aim.
+	const float DistToCharPlane = FMath::Max(0.0f, FVector::DotProduct(OwnerActor->GetActorLocation() - CamLoc, AimDir));
+	AimOrigin = CamLoc + AimDir * (DistToCharPlane + 35.0f);
 
 	const float AimRangeCm = FEnzzoMagicLabConfig::AimRangeM * FEnzzoMagicLabConfig::MetersToCm;
 	const float GravityRangeCm = FEnzzoMagicLabConfig::GravityRangeM * FEnzzoMagicLabConfig::MetersToCm;
 
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(EnzzoMagicAim), false, OwnerActor);
+	if (Grimoire)
+	{
+		Params.AddIgnoredActor(Grimoire);
+	}
 	if (HeldPrimitive.IsValid() && HeldPrimitive->GetOwner())
 	{
 		Params.AddIgnoredActor(HeldPrimitive->GetOwner());

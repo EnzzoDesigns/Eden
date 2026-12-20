@@ -2,13 +2,19 @@
 #include "Magic/EnzzoMagicComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
 
 AEdenOwlMageCharacter::AEdenOwlMageCharacter()
 {
-	// Magic is reserved for the Owl Mage hero.
+	// Magic is reserved for the Owl Mage hero; face the crosshair for crisp third-person spell aiming.
 	bCanUseMagic = true;
+	bUseControllerRotationYaw = true;
+	if (UCharacterMovementComponent* MoveComp = GetCharacterMovement())
+	{
+		MoveComp->bOrientRotationToMovement = false;
+	}
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeFinder(TEXT("/Engine/BasicShapes/Cone.Cone"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
