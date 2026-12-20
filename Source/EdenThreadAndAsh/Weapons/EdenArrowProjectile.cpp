@@ -26,6 +26,9 @@ AEdenArrowProjectile::AEdenArrowProjectile()
 	CollisionComp = CreateDefaultSubobject<USphereComponent>(TEXT("SphereComp"));
 	CollisionComp->InitSphereRadius(10.0f);
 	CollisionComp->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+	// Keep overlap events OFF during FinishSpawningActor so BP_EdenArrowProjectile's ReceiveActorBeginOverlap -> DestroyActor
+	// can NEVER fire synchronously during SpawnActor before BP_EdenHUD sets EffectId & ChargedDamage!
+	CollisionComp->SetGenerateOverlapEvents(false);
 	CollisionComp->OnComponentHit.AddDynamic(this, &AEdenArrowProjectile::OnHit);
 	RootComponent = CollisionComp;
 
@@ -74,11 +77,8 @@ void AEdenArrowProjectile::ConfigureElementalArrow(EEdenWeaponElement InElement)
 
 void AEdenArrowProjectile::BeginPlay()
 {
-	Super::BeginPlay();
-
-	// If BP_EdenHUD/BP_EdenPlayerCharacter spawned an arrow while in Owl Mage mode or Deer Sword/Dagger class,
-	// intercept it cleanly WITHOUT destroying synchronously in BeginPlay (so BP_EdenHUD's Set EffectId / Set ChargedDamage
-	// on the SpawnActor return value never throws pending-kill Blueprint Runtime Errors!).
+	// Intercept BEFORE Super::BeginPlay() so BP_EdenArrowProjectile's ReceiveBeginPlay / overlap never destroys the actor
+	// synchronously during FinishSpawningActor before BP_EdenHUD sets EffectId & ChargedDamage!
 	AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(GetOwner());
 	if (!Hero) { Hero = Cast<AEdenPlayerCharacter>(GetInstigator()); }
 	if (!Hero) { Hero = Cast<AEdenPlayerCharacter>(UGameplayStatics::GetPlayerPawn(this, 0)); }
@@ -96,6 +96,7 @@ void AEdenArrowProjectile::BeginPlay()
 			SetActorEnableCollision(false);
 			if (CollisionComp)
 			{
+				CollisionComp->SetGenerateOverlapEvents(false);
 				CollisionComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			}
 			if (ProjectileMovement)
@@ -103,6 +104,7 @@ void AEdenArrowProjectile::BeginPlay()
 				ProjectileMovement->StopMovementImmediately();
 				ProjectileMovement->Deactivate();
 			}
+			Super::BeginPlay();
 			SetLifeSpan(0.05f);
 			return;
 		}
@@ -125,7 +127,21 @@ void AEdenArrowProjectile::BeginPlay()
 		{
 			CollisionComp->IgnoreActorWhenMoving(Inst, true);
 		}
+		// Re-enable Blueprint overlap events on the next tick (after BP_EdenHUD finishes Set EffectId & Set ChargedDamage)
+		if (UWorld* World = GetWorld())
+		{
+			TWeakObjectPtr<USphereComponent> WeakComp(CollisionComp);
+			World->GetTimerManager().SetTimerForNextTick([WeakComp]()
+			{
+				if (USphereComponent* C = WeakComp.Get())
+				{
+					C->SetGenerateOverlapEvents(true);
+				}
+			});
+		}
 	}
+
+	Super::BeginPlay();
 }
 
 void AEdenArrowProjectile::OnHit(UPrimitiveComponent* HitComp, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
