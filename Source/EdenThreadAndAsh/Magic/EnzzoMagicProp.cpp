@@ -61,34 +61,43 @@ void AEnzzoMagicProp::ConfigurePreset(EEnzzoMagicPropKind InKind)
 	PropKind = InKind;
 	bIsBroken = false;
 
-	UStaticMesh* CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UStaticMesh* CubeMesh   = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	UStaticMesh* CrateMesh  = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/LowPolyMarket/Meshes/SM_Box_01.SM_Box_01"));
+	UStaticMesh* RockMesh   = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/LowPolyMarket/Meshes/SM_Rock_02.SM_Rock_02"));
+
+	UMaterialInterface* StoneMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/LowPolyMarket/Materials/M_Rock_Master.M_Rock_Master"));
+	UMaterialInterface* LeafMat  = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/LowPolyMarket/Materials/M_Leaf_Master.M_Leaf_Master"));
+	UMaterialInterface* IceMat   = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Maps/Eden_World_v1_3_Assets/FrostPeaks/M_Frost_SnowPeak.M_Frost_SnowPeak"));
+	UMaterialInterface* BarkMat  = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/LowPolyMarket/Materials/M_Bark_Master.M_Bark_Master"));
 
 	FVector SizeCm(110.0f, 110.0f, 110.0f);
 	float MassKg = 40.0f;
+	bool bCustomMeshScale = false;
 
 	switch (InKind)
 	{
 	case EEnzzoMagicPropKind::Crate:
 		PropLabel = TEXT("Crate");
-		SizeCm = FVector(110.0f, 110.0f, 110.0f); // 1.1m cube
+		SizeCm = FVector(110.0f, 110.0f, 110.0f);
 		MaxHp = FEnzzoMagicLabConfig::CrateHp;
 		CurrentHp = MaxHp;
 		bFragile = true;
-		BaseColor = FLinearColor(0.71f, 0.50f, 0.25f, 1.0f); // COLORS.wood
+		BaseColor = FLinearColor(0.71f, 0.50f, 0.25f, 1.0f);
 		MassKg = 35.0f;
-		if (CubeMesh) { MeshComponent->SetStaticMesh(CubeMesh); }
+		if (CrateMesh) { MeshComponent->SetStaticMesh(CrateMesh); MeshComponent->SetWorldScale3D(FVector(1.35f)); bCustomMeshScale = true; }
+		else if (CubeMesh) { MeshComponent->SetStaticMesh(CubeMesh); if (BarkMat) { MeshComponent->SetMaterial(0, BarkMat); } }
 		break;
 
 	case EEnzzoMagicPropKind::Pillar:
 		PropLabel = TEXT("Stone pillar");
-		SizeCm = FVector(90.0f, 90.0f, 340.0f); // 0.9m x 0.9m x 3.4m
+		SizeCm = FVector(90.0f, 90.0f, 340.0f);
 		MaxHp = FEnzzoMagicLabConfig::PillarHp;
 		CurrentHp = MaxHp;
 		bFragile = true;
-		BaseColor = FLinearColor(0.73f, 0.71f, 0.66f, 1.0f); // COLORS.stone
+		BaseColor = FLinearColor(0.73f, 0.71f, 0.66f, 1.0f);
 		MassKg = 110.0f;
-		if (CubeMesh) { MeshComponent->SetStaticMesh(CubeMesh); }
+		if (CubeMesh) { MeshComponent->SetStaticMesh(CubeMesh); if (StoneMat) { MeshComponent->SetMaterial(0, StoneMat); } }
 		break;
 
 	case EEnzzoMagicPropKind::Rock:
@@ -97,9 +106,10 @@ void AEnzzoMagicProp::ConfigurePreset(EEnzzoMagicPropKind InKind)
 		MaxHp = 1.0f;
 		CurrentHp = 1.0f;
 		bFragile = false;
-		BaseColor = FLinearColor(0.54f, 0.56f, 0.59f, 1.0f); // COLORS.rock
+		BaseColor = FLinearColor(0.54f, 0.56f, 0.59f, 1.0f);
 		MassKg = 60.0f;
-		if (SphereMesh) { MeshComponent->SetStaticMesh(SphereMesh); }
+		if (RockMesh) { MeshComponent->SetStaticMesh(RockMesh); MeshComponent->SetWorldScale3D(FVector(1.1f)); bCustomMeshScale = true; }
+		else if (SphereMesh) { MeshComponent->SetStaticMesh(SphereMesh); if (StoneMat) { MeshComponent->SetMaterial(0, StoneMat); } }
 		break;
 
 	case EEnzzoMagicPropKind::TargetDummy:
@@ -108,9 +118,9 @@ void AEnzzoMagicProp::ConfigurePreset(EEnzzoMagicPropKind InKind)
 		MaxHp = 1.0f;
 		CurrentHp = 1.0f;
 		bFragile = false;
-		BaseColor = FLinearColor(0.85f, 0.71f, 0.35f, 1.0f); // COLORS.straw
+		BaseColor = FLinearColor(0.85f, 0.71f, 0.35f, 1.0f);
 		MassKg = 80.0f;
-		if (CubeMesh) { MeshComponent->SetStaticMesh(CubeMesh); }
+		if (CubeMesh) { MeshComponent->SetStaticMesh(CubeMesh); if (BarkMat) { MeshComponent->SetMaterial(0, BarkMat); } }
 		break;
 
 	case EEnzzoMagicPropKind::MetalCrate:
@@ -121,7 +131,7 @@ void AEnzzoMagicProp::ConfigurePreset(EEnzzoMagicPropKind InKind)
 		bFragile = true;
 		BaseColor = FEdenEnvMaterialRules::DefaultTintForMaterial(EEdenEnvMaterial::Metal);
 		MassKg = 95.0f;
-		if (CubeMesh) { MeshComponent->SetStaticMesh(CubeMesh); }
+		if (CubeMesh) { MeshComponent->SetStaticMesh(CubeMesh); if (StoneMat) { MeshComponent->SetMaterial(0, StoneMat); } }
 		break;
 
 	case EEnzzoMagicPropKind::IceBlock:
@@ -132,7 +142,7 @@ void AEnzzoMagicProp::ConfigurePreset(EEnzzoMagicPropKind InKind)
 		bFragile = true;
 		BaseColor = FEdenEnvMaterialRules::DefaultTintForMaterial(EEdenEnvMaterial::Ice);
 		MassKg = 45.0f;
-		if (CubeMesh) { MeshComponent->SetStaticMesh(CubeMesh); }
+		if (CubeMesh) { MeshComponent->SetStaticMesh(CubeMesh); if (IceMat) { MeshComponent->SetMaterial(0, IceMat); } }
 		break;
 
 	case EEnzzoMagicPropKind::FoliageCluster:
@@ -143,7 +153,7 @@ void AEnzzoMagicProp::ConfigurePreset(EEnzzoMagicPropKind InKind)
 		bFragile = true;
 		BaseColor = FEdenEnvMaterialRules::DefaultTintForMaterial(EEdenEnvMaterial::Foliage);
 		MassKg = 12.0f;
-		if (SphereMesh) { MeshComponent->SetStaticMesh(SphereMesh); }
+		if (SphereMesh) { MeshComponent->SetStaticMesh(SphereMesh); if (LeafMat) { MeshComponent->SetMaterial(0, LeafMat); } }
 		break;
 
 	default:
@@ -167,8 +177,10 @@ void AEnzzoMagicProp::ConfigurePreset(EEnzzoMagicPropKind InKind)
 	}
 
 	HalfExtentsCm = SizeCm * 0.5f;
-	// BasicShapes Cube/Sphere are 100cm across.
-	MeshComponent->SetWorldScale3D(SizeCm / 100.0f);
+	if (!bCustomMeshScale)
+	{
+		MeshComponent->SetWorldScale3D(SizeCm / 100.0f);
+	}
 	MeshComponent->SetMassOverrideInKg(NAME_None, MassKg, true);
 	MeshComponent->SetSimulatePhysics(true);
 

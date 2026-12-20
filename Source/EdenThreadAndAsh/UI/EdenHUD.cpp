@@ -731,3 +731,8 @@ void AEdenHUD::EdenDeerUnlockSlashes()
 		}
 	}
 }
+
+void AEdenHUD::EdenOpenMenu()
+{
+	OpenClassMenu();
+}

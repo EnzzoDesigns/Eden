@@ -45,7 +45,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 EDITOR_OPEN=0
-if pgrep -q "UnrealEditor"; then
+if pgrep -fl "UnrealEditor" | grep -qv -E "UnrealEditorServices|UnrealEditor-Cmd|pgrep"; then
   EDITOR_OPEN=1
   echo "[eden-build] Note: UnrealEditor is open (UBT will produce a hot-reload dylib)."
 else

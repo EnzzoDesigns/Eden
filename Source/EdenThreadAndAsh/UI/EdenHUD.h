@@ -109,6 +109,7 @@ public:
 	UFUNCTION(Exec) void EdenDeerElement(int32 ElementIndex);
 	UFUNCTION(Exec) void EdenDeerSlash(int32 SlashLevel);
 	UFUNCTION(Exec) void EdenDeerUnlockSlashes();
+	UFUNCTION(Exec) void EdenOpenMenu();
 
 protected:
 	virtual void BeginPlay() override;
