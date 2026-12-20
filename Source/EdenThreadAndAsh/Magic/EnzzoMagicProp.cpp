@@ -63,8 +63,6 @@ void AEnzzoMagicProp::ConfigurePreset(EEnzzoMagicPropKind InKind)
 
 	UStaticMesh* CubeMesh   = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	UStaticMesh* SphereMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	UStaticMesh* CrateMesh  = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/LowPolyMarket/Meshes/SM_Box_01.SM_Box_01"));
-	UStaticMesh* RockMesh   = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/LowPolyMarket/Meshes/SM_Rock_02.SM_Rock_02"));
 
 	UMaterialInterface* StoneMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/LowPolyMarket/Materials/M_Rock_Master.M_Rock_Master"));
 	UMaterialInterface* LeafMat  = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/LowPolyMarket/Materials/M_Leaf_Master.M_Leaf_Master"));
@@ -85,8 +83,8 @@ void AEnzzoMagicProp::ConfigurePreset(EEnzzoMagicPropKind InKind)
 		bFragile = true;
 		BaseColor = FLinearColor(0.71f, 0.50f, 0.25f, 1.0f);
 		MassKg = 35.0f;
-		if (CrateMesh) { MeshComponent->SetStaticMesh(CrateMesh); MeshComponent->SetWorldScale3D(FVector(1.35f)); bCustomMeshScale = true; }
-		else if (CubeMesh) { MeshComponent->SetStaticMesh(CubeMesh); if (BarkMat) { MeshComponent->SetMaterial(0, BarkMat); } }
+		// Use CubeMesh (simple convex box collision -> zero Chaos ComplexAsSimple warnings) with stylized Bark material
+		if (CubeMesh) { MeshComponent->SetStaticMesh(CubeMesh); if (BarkMat) { MeshComponent->SetMaterial(0, BarkMat); } }
 		break;
 
 	case EEnzzoMagicPropKind::Pillar:
@@ -108,8 +106,8 @@ void AEnzzoMagicProp::ConfigurePreset(EEnzzoMagicPropKind InKind)
 		bFragile = false;
 		BaseColor = FLinearColor(0.54f, 0.56f, 0.59f, 1.0f);
 		MassKg = 60.0f;
-		if (RockMesh) { MeshComponent->SetStaticMesh(RockMesh); MeshComponent->SetWorldScale3D(FVector(1.1f)); bCustomMeshScale = true; }
-		else if (SphereMesh) { MeshComponent->SetStaticMesh(SphereMesh); if (StoneMat) { MeshComponent->SetMaterial(0, StoneMat); } }
+		// Use SphereMesh (simple sphere collision -> zero Chaos ComplexAsSimple warnings) with stylized Stone material
+		if (SphereMesh) { MeshComponent->SetStaticMesh(SphereMesh); if (StoneMat) { MeshComponent->SetMaterial(0, StoneMat); } }
 		break;
 
 	case EEnzzoMagicPropKind::TargetDummy:

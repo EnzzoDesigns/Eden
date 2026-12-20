@@ -1,4 +1,5 @@
 #include "UI/EdenHUD.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Environment/EdenDestructibleStructure.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
@@ -648,73 +649,27 @@ void AEdenHUD::EdenSwitchHero()
 		return;
 	}
 
-	const FVector Loc = CurrentPawn->GetActorLocation();
-	const FRotator Rot = CurrentPawn->GetActorRotation();
-
-	// Switching FROM Owl Mage -> Deer Archer
-	if (CurrentPawn->IsA(AEdenOwlMageCharacter::StaticClass()))
+	AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(CurrentPawn);
+	if (!Hero)
 	{
-		SavedOwlMagePawn = CurrentPawn;
-		if (UEnzzoMagicComponent* Magic = CurrentPawn->FindComponentByClass<UEnzzoMagicComponent>())
-		{
-			Magic->SetMagicStanceActive(false); // Closes and hides Grimoire + cancels active casts
-		}
-		CurrentPawn->SetActorHiddenInGame(true);
-		CurrentPawn->SetActorEnableCollision(false);
-
-		if (SavedArcherPawn.IsValid())
-		{
-			APawn* Archer = SavedArcherPawn.Get();
-			Archer->SetActorLocationAndRotation(Loc, Rot, false, nullptr, ETeleportType::TeleportPhysics);
-			Archer->SetActorHiddenInGame(false);
-			Archer->SetActorEnableCollision(true);
-			PC->Possess(Archer);
-			UE_LOG(LogTemp, Log, TEXT("EdenSwitchHero: Possessed Deer Archer (%s)"), *Archer->GetName());
-		}
 		return;
 	}
 
-	// Switching FROM Deer Archer -> Owl Mage
-	SavedArcherPawn = CurrentPawn;
-	AEdenPlayerCharacter* SourceArcher = Cast<AEdenPlayerCharacter>(CurrentPawn);
-
-	CurrentPawn->SetActorHiddenInGame(true);
-	CurrentPawn->SetActorEnableCollision(false);
-
-	AEdenOwlMageCharacter* OwlMage = Cast<AEdenOwlMageCharacter>(SavedOwlMagePawn.Get());
-	if (!OwlMage)
+	// Toggle Owl Mage / Deer Warden in-place on BP_EdenPlayerCharacter so BP_EdenHUD's
+	// Cast To BP_EdenPlayerCharacter succeeds on 100% of frames (zero Blueprint Runtime Errors!).
+	const bool bSwitchingToOwl = !Hero->bCanUseMagic;
+	Hero->bCanUseMagic = bSwitchingToOwl;
+	Hero->bUseControllerRotationYaw = bSwitchingToOwl;
+	if (UCharacterMovementComponent* MoveComp = Hero->GetCharacterMovement())
 	{
-		FActorSpawnParameters SpawnParams;
-		SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		OwlMage = World->SpawnActorDeferred<AEdenOwlMageCharacter>(
-			AEdenOwlMageCharacter::StaticClass(),
-			FTransform(Rot, Loc),
-			PC,
-			nullptr,
-			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
-		if (OwlMage)
-		{
-			OwlMage->CopyInputAssetsFrom(SourceArcher);
-			OwlMage->FinishSpawning(FTransform(Rot, Loc));
-			SavedOwlMagePawn = OwlMage;
-		}
+		MoveComp->bOrientRotationToMovement = !bSwitchingToOwl;
 	}
-	else
+	if (UEnzzoMagicComponent* Magic = Hero->FindComponentByClass<UEnzzoMagicComponent>())
 	{
-		OwlMage->SetActorLocationAndRotation(Loc, Rot, false, nullptr, ETeleportType::TeleportPhysics);
-		OwlMage->SetActorHiddenInGame(false);
-		OwlMage->SetActorEnableCollision(true);
+		Magic->SetMagicStanceActive(bSwitchingToOwl);
 	}
-
-	if (OwlMage)
-	{
-		PC->Possess(OwlMage);
-		if (UEnzzoMagicComponent* Magic = OwlMage->FindComponentByClass<UEnzzoMagicComponent>())
-		{
-			Magic->SetMagicStanceActive(true);
-		}
-		UE_LOG(LogTemp, Log, TEXT("EdenSwitchHero: Possessed Owl Mage (%s)"), *OwlMage->GetName());
-	}
+	UE_LOG(LogTemp, Log, TEXT("EdenSwitchHero: Active Hero = %s (%s)"),
+		bSwitchingToOwl ? TEXT("Owl Mage") : TEXT("Deer Warden"), *Hero->GetName());
 }
 
 void AEdenHUD::EdenDeerClass(int32 ClassIndex)
@@ -770,7 +725,8 @@ void AEdenHUD::HandleDPadLeft()
 {
 	APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
 	if (!P) { return; }
-	if (P->IsA(AEdenOwlMageCharacter::StaticClass()))
+	const AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(P);
+	if (P->IsA(AEdenOwlMageCharacter::StaticClass()) || (Hero && Hero->bCanUseMagic))
 	{
 		if (UEnzzoMagicComponent* M = P->FindComponentByClass<UEnzzoMagicComponent>())
 		{
@@ -788,7 +744,8 @@ void AEdenHUD::HandleDPadRight()
 {
 	APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
 	if (!P) { return; }
-	if (P->IsA(AEdenOwlMageCharacter::StaticClass()))
+	const AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(P);
+	if (P->IsA(AEdenOwlMageCharacter::StaticClass()) || (Hero && Hero->bCanUseMagic))
 	{
 		if (UEnzzoMagicComponent* M = P->FindComponentByClass<UEnzzoMagicComponent>())
 		{
@@ -822,7 +779,8 @@ void AEdenHUD::HandleBarActionInput(EEdenBarAction Action)
 	}
 
 	APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
-	if (!P || P->IsA(AEdenOwlMageCharacter::StaticClass())) { return; }
+	const AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(P);
+	if (!P || P->IsA(AEdenOwlMageCharacter::StaticClass()) || (Hero && Hero->bCanUseMagic)) { return; }
 
 	UEdenDeerCombatComponent* DC = P->FindComponentByClass<UEdenDeerCombatComponent>();
 	if (!DC || DC->GetActiveClass() == EEdenDeerClass::Archer) { return; }

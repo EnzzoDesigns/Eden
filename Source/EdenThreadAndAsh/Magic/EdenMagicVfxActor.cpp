@@ -19,7 +19,13 @@ AEdenMagicVfxActor::AEdenMagicVfxActor()
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneF(TEXT("/Engine/BasicShapes/Plane.Plane"));
-	if (PlaneF.Succeeded()) { PlaneMesh = PlaneF.Object; }
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereF(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylF(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> BasicM(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	if (PlaneF.Succeeded())  { PlaneMesh = PlaneF.Object; }
+	if (SphereF.Succeeded()) { SphereMesh = SphereF.Object; }
+	if (CylF.Succeeded())    { CylinderMesh = CylF.Object; }
+	if (BasicM.Succeeded())  { BasicShapeMat = BasicM.Object; }
 
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FireM(TEXT("/Game/Fantastic_Village_Pack/materials/MI_FX_fire.MI_FX_fire"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SmokeM(TEXT("/Game/Fantastic_Village_Pack/materials/MI_FX_smoke.MI_FX_smoke"));
@@ -58,7 +64,7 @@ AEdenMagicVfxActor* AEdenMagicVfxActor::SpawnEffect(
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	const FVector CleanDir = Direction.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
 	// Horizontal sky/ground effects (Explosion, Frost, Singularity) must stay level (ZeroRotator), not tip 90 deg sideways!
-	const bool bKeepLevel = (Preset == EEdenVfxPreset::ExplosionBurst || Preset == EEdenVfxPreset::FrostBurst || Preset == EEdenVfxPreset::SingularityRelease);
+	const bool bKeepLevel = (Preset == EEdenVfxPreset::ExplosionCharge || Preset == EEdenVfxPreset::ExplosionBurst || Preset == EEdenVfxPreset::FrostBurst || Preset == EEdenVfxPreset::SingularityRelease);
 	const FRotator SpawnRot = bKeepLevel ? FRotator::ZeroRotator : CleanDir.Rotation();
 	AEdenMagicVfxActor* Fx = World->SpawnActor<AEdenMagicVfxActor>(AEdenMagicVfxActor::StaticClass(), Location, SpawnRot, Params);
 	if (Fx)
@@ -225,16 +231,9 @@ void AEdenMagicVfxActor::InitPreset(EEdenVfxPreset InPreset, const FVector& InDi
 		SpawnTranslucentPlumes(SmokeSpriteMat, 3, 75.f, 0.9f, 2.4f, 210.f);
 		break;
 
-	case EEdenVfxPreset::ExplosionBurst:
-		Duration = 2.6f;
-		if (World)
-		{
-			if (FireImpactVfx) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FireImpactVfx, Loc, FRotator::ZeroRotator, FVector(4.0f)); }
-			if (GravityVfx)    { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, GravityVfx, Loc, FRotator::ZeroRotator, FVector(3.2f)); }
-		}
-		// Faithful Small Magic blast.js stacked cathedral-scale sky circles:
-		// Original HEIGHTS = [3.5, 7.5, 11.5, 16, 21, 27]m, RADII = [9, 4.8, 7.2, 3.8, 11.5, 3]m
-		// Counter-rotation = (i % 2 ? -1 : 1) * (0.4 + 0.1 * i) rad/s (converted to deg/s)
+	case EEdenVfxPreset::ExplosionCharge:
+		Duration = 2.9f;
+		// Faithful Small Magic blast.js 6-tier stacked glowing sky circles + rising runes while charging
 		{
 			const FLinearColor CrimsonGlow(7.5f, 2.1f, 2.8f, 1.0f);
 			const FLinearColor WhiteHotGlow(9.5f, 5.8f, 6.2f, 1.0f);
@@ -254,12 +253,60 @@ void AEdenMagicVfxActor::InitPreset(EEdenVfxPreset InPreset, const FVector& InDi
 					SpinDeg,
 					Col);
 			}
-
-			// Rising glowing vertical Elder Futhark runes around the base
 			SpawnRisingRuneRing(12, TargetRadiusCm * 0.55f, 190.f, GoldEmber);
 		}
-		// Low golden-orange ground fire ring (no giant opaque white smoke wall blocking the sky circles)
 		SpawnTranslucentPlumes(FireSpriteMat, 6, TargetRadiusCm * 0.40f, 0.9f, 2.2f, 110.f);
+		break;
+
+	case EEdenVfxPreset::ExplosionBurst:
+		Duration = 2.2f;
+		if (World)
+		{
+			if (FireImpactVfx) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FireImpactVfx, Loc, FRotator::ZeroRotator, FVector(5.2f)); }
+			if (GravityVfx)    { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, GravityVfx, Loc, FRotator::ZeroRotator, FVector(4.0f)); }
+		}
+		// 1. Blazing white-gold sky-to-ground beam flash (falling spark piercing the sky circles)
+		if (CylinderMesh && BasicShapeMat)
+		{
+			SkyBeamMesh = NewObject<UStaticMeshComponent>(this, TEXT("ExplosionSkyBeam"));
+			SkyBeamMesh->SetStaticMesh(CylinderMesh);
+			SkyBeamMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			SkyBeamMesh->SetCastShadow(false);
+			SkyBeamMesh->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
+			SkyBeamMesh->SetRelativeLocation(FVector(0.f, 0.f, 820.f));
+			SkyBeamMesh->SetRelativeScale3D(FVector(1.4f, 1.4f, 16.5f));
+			SkyBeamMid = UMaterialInstanceDynamic::Create(BasicShapeMat, this);
+			if (SkyBeamMid)
+			{
+				SkyBeamMid->SetVectorParameterValue(TEXT("Color"), FLinearColor(14.f, 10.f, 4.5f, 1.f));
+				SkyBeamMesh->SetMaterial(0, SkyBeamMid);
+			}
+			SkyBeamMesh->RegisterComponent();
+		}
+		// 2. Massive expanding Small Magic fireball dome (white-hot -> molten gold-orange -> crimson crust)
+		if (SphereMesh && BasicShapeMat)
+		{
+			FireballSphere = NewObject<UStaticMeshComponent>(this, TEXT("ExplosionFireball"));
+			FireballSphere->SetStaticMesh(SphereMesh);
+			FireballSphere->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			FireballSphere->SetCastShadow(false);
+			FireballSphere->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
+			FireballSphere->SetRelativeLocation(FVector(0.f, 0.f, 70.f));
+			FireballSphere->SetRelativeScale3D(FVector(1.2f));
+			FireballMaxScale = FMath::Clamp(TargetRadiusCm / 52.0f, 6.5f, 14.0f);
+			FireballMid = UMaterialInstanceDynamic::Create(BasicShapeMat, this);
+			if (FireballMid)
+			{
+				FireballMid->SetVectorParameterValue(TEXT("Color"), FLinearColor(16.f, 12.f, 7.f, 1.f));
+				FireballSphere->SetMaterial(0, FireballMid);
+			}
+			FireballSphere->RegisterComponent();
+		}
+		// 3. Blazing expanding ground shockwave ring + overhead flare circle
+		SpawnRunicDisc(TEXT("T_SmallMagic_SingularityRing.png"), FVector(0.f, 0.f, 28.f), FRotator::ZeroRotator, 2.5f, 15.0f, 65.f, FLinearColor(9.5f, 4.0f, 0.65f, 1.f));
+		SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(0.f, 0.f, 420.f), FRotator::ZeroRotator, 6.5f, 12.0f, -45.f, FLinearColor(9.5f, 5.2f, 2.2f, 1.f));
+		// 4. Billowing bright orange-gold fire plumes erupting outward and upward
+		SpawnTranslucentPlumes(FireSpriteMat, 12, TargetRadiusCm * 0.55f, 2.2f, 5.8f, 340.f);
 		break;
 
 	case EEdenVfxPreset::WindGustRings:
@@ -318,7 +365,7 @@ void AEdenMagicVfxActor::InitPreset(EEdenVfxPreset InPreset, const FVector& InDi
 		break;
 	}
 
-	SetActorTickEnabled(Plumes.Num() > 0 || RunicDiscs.Num() > 0);
+	SetActorTickEnabled(Plumes.Num() > 0 || RunicDiscs.Num() > 0 || FireballSphere != nullptr || SkyBeamMesh != nullptr);
 	SetLifeSpan(Duration + 0.05f);
 }
 
@@ -327,6 +374,45 @@ void AEdenMagicVfxActor::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 	Age += DeltaTime;
 	const float T = FMath::Clamp(Age / FMath::Max(0.05f, Duration), 0.0f, 1.0f);
+
+	// Animate Small Magic sky-to-ground beam flash (rapidly narrows and vanishes over first 25% of blast)
+	if (SkyBeamMesh)
+	{
+		const float BeamT = FMath::Clamp(T / 0.22f, 0.f, 1.f);
+		const float BeamW = FMath::Lerp(1.6f, 0.02f, BeamT);
+		SkyBeamMesh->SetRelativeScale3D(FVector(BeamW, BeamW, 16.5f));
+		if (BeamT >= 1.f) { SkyBeamMesh->SetVisibility(false); }
+	}
+
+	// Animate expanding fiery fireball dome (white-hot -> molten gold-orange -> cooling crimson crust, climbs & shrinks)
+	if (FireballSphere)
+	{
+		const float Grow = FMath::Clamp(T / 0.28f, 0.f, 1.f);
+		const float Shrink = FMath::Clamp((T - 0.58f) / 0.42f, 0.f, 1.f);
+		const float EaseGrow = 1.f - FMath::Pow(1.f - Grow, 3.f);
+		const float ScaleXY = FMath::Lerp(1.2f, FireballMaxScale, EaseGrow) * (1.f - 0.85f * Shrink * Shrink);
+		const float ScaleZ  = ScaleXY * FMath::Lerp(0.85f, 1.15f, Grow);
+		FireballSphere->SetRelativeScale3D(FVector(FMath::Max(0.05f, ScaleXY), FMath::Max(0.05f, ScaleXY), FMath::Max(0.05f, ScaleZ)));
+		FireballSphere->SetRelativeLocation(FVector(0.f, 0.f, 70.f + T * 340.f));
+		if (FireballMid)
+		{
+			FLinearColor Col;
+			if (T < 0.25f)
+			{
+				Col = FLinearColor::LerpUsingHSV(FLinearColor(16.f, 13.f, 8.f, 1.f), FLinearColor(11.f, 4.2f, 0.45f, 1.f), T / 0.25f);
+			}
+			else if (T < 0.65f)
+			{
+				Col = FLinearColor::LerpUsingHSV(FLinearColor(11.f, 4.2f, 0.45f, 1.f), FLinearColor(5.0f, 0.65f, 0.08f, 1.f), (T - 0.25f) / 0.40f);
+			}
+			else
+			{
+				Col = FLinearColor::LerpUsingHSV(FLinearColor(5.0f, 0.65f, 0.08f, 1.f), FLinearColor(0.35f, 0.06f, 0.02f, 1.f), (T - 0.65f) / 0.35f);
+			}
+			FireballMid->SetVectorParameterValue(TEXT("Color"), Col);
+		}
+		if (Shrink >= 0.98f) { FireballSphere->SetVisibility(false); }
+	}
 
 	FVector CamLoc = FVector::ZeroVector;
 	bool bHasCam = false;

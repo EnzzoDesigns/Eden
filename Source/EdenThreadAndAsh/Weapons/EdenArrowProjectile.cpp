@@ -75,14 +75,31 @@ void AEdenArrowProjectile::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// If BP_EdenPlayerCharacter spawned an arrow while the Deer is in Sword/Dagger class,
-	// intercept it immediately and execute the melee sword/dagger strike instead!
-	if (AEdenPlayerCharacter* Deer = Cast<AEdenPlayerCharacter>(GetOwner()))
+	// If BP_EdenPlayerCharacter spawned an arrow while in Owl Mage mode or Deer Sword/Dagger class,
+	// intercept it cleanly WITHOUT destroying synchronously in BeginPlay (so BP_EdenHUD's Set EffectId / Set ChargedDamage
+	// on the SpawnActor return value never throws pending-kill Blueprint Runtime Errors!).
+	if (AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(GetOwner()))
 	{
-		if (!Deer->bCanUseMagic && Deer->DeerCombatComponent && Deer->DeerCombatComponent->GetActiveClass() != EEdenDeerClass::Archer)
+		const bool bBlockArrow = Hero->bCanUseMagic
+			|| (Hero->DeerCombatComponent && Hero->DeerCombatComponent->GetActiveClass() != EEdenDeerClass::Archer);
+		if (bBlockArrow)
 		{
-			Deer->DeerCombatComponent->PerformMeleeStrike();
-			Destroy();
+			if (!Hero->bCanUseMagic && Hero->DeerCombatComponent)
+			{
+				Hero->DeerCombatComponent->PerformMeleeStrike();
+			}
+			SetActorHiddenInGame(true);
+			SetActorEnableCollision(false);
+			if (CollisionComp)
+			{
+				CollisionComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			}
+			if (ProjectileMovement)
+			{
+				ProjectileMovement->StopMovementImmediately();
+				ProjectileMovement->Deactivate();
+			}
+			SetLifeSpan(0.05f);
 			return;
 		}
 	}

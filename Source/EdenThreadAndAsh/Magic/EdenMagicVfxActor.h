@@ -16,6 +16,7 @@ UENUM()
 enum class EEdenVfxPreset : uint8
 {
 	FireboltBurst,
+	ExplosionCharge,
 	ExplosionBurst,
 	WindGustRings,
 	FrostBurst,
@@ -73,6 +74,14 @@ private:
 
 	TArray<FPlumeState> Plumes;
 	TArray<FRunicDiscState> RunicDiscs;
+
+	// Explosion fireball dome + sky-to-ground beam flash
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> FireballSphere;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> FireballMid;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> SkyBeamMesh;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> SkyBeamMid;
+	float FireballMaxScale = 10.0f;
+
 	EEdenVfxPreset Preset = EEdenVfxPreset::FireboltBurst;
 	FVector Dir = FVector::ForwardVector;
 	float TargetRadiusCm = 300.0f;
@@ -80,6 +89,9 @@ private:
 	float Duration = 0.7f;
 
 	UPROPERTY() TObjectPtr<UStaticMesh> PlaneMesh;
+	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;
+	UPROPERTY() TObjectPtr<UStaticMesh> CylinderMesh;
+	UPROPERTY() TObjectPtr<UMaterialInterface> BasicShapeMat;
 	UPROPERTY() TObjectPtr<UMaterialInterface> FireSpriteMat;
 	UPROPERTY() TObjectPtr<UMaterialInterface> SmokeSpriteMat;
 	UPROPERTY() TObjectPtr<UNiagaraSystem> FireImpactVfx;

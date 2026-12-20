@@ -192,7 +192,8 @@ void UEdenAbilityBarWidget::PaintGlyph(EEdenBarAction Action, const FGeometry& G
 	{
 		if (const APawn* P = PC->GetPawn())
 		{
-			bOwl = P->IsA(AEdenOwlMageCharacter::StaticClass());
+			const AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(P);
+			bOwl = P->IsA(AEdenOwlMageCharacter::StaticClass()) || (Hero && Hero->bCanUseMagic);
 			if (!bOwl)
 			{
 				if (const UEdenDeerCombatComponent* DC = P->FindComponentByClass<UEdenDeerCombatComponent>())

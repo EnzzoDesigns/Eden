@@ -624,9 +624,9 @@ bool UEdenClassMenuWidget::IsOwlActive() const
 {
 	if (APlayerController* PC = GetOwningPlayer())
 	{
-		if (APawn* P = PC->GetPawn())
+		if (AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(PC->GetPawn()))
 		{
-			return P->IsA(AEdenOwlMageCharacter::StaticClass());
+			return Hero->bCanUseMagic || Hero->IsA(AEdenOwlMageCharacter::StaticClass());
 		}
 	}
 	return false;
