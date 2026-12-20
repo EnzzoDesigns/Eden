@@ -111,6 +111,12 @@ public:
 	UFUNCTION(Exec) void EdenDeerSlash(int32 SlashLevel);
 	UFUNCTION(Exec) void EdenDeerUnlockSlashes();
 	UFUNCTION(Exec) void EdenOpenMenu();
+	UFUNCTION(Exec) void EdenCloseMenu();
+	UFUNCTION(Exec) void EdenMenuTab(int32 TabIndex);
+	UFUNCTION(Exec) void EdenCastActiveSpell();
+	UFUNCTION(Exec) void EdenDetonateExplosionNow();
+	UFUNCTION(Exec) void EdenMeleeAttack();
+	UFUNCTION(Exec) void EdenSpawnBuilding();
 
 protected:
 	virtual void BeginPlay() override;

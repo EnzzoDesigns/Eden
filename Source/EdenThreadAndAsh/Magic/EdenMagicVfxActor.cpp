@@ -57,7 +57,10 @@ AEdenMagicVfxActor* AEdenMagicVfxActor::SpawnEffect(
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	const FVector CleanDir = Direction.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
-	AEdenMagicVfxActor* Fx = World->SpawnActor<AEdenMagicVfxActor>(AEdenMagicVfxActor::StaticClass(), Location, CleanDir.Rotation(), Params);
+	// Horizontal sky/ground effects (Explosion, Frost, Singularity) must stay level (ZeroRotator), not tip 90 deg sideways!
+	const bool bKeepLevel = (Preset == EEdenVfxPreset::ExplosionBurst || Preset == EEdenVfxPreset::FrostBurst || Preset == EEdenVfxPreset::SingularityRelease);
+	const FRotator SpawnRot = bKeepLevel ? FRotator::ZeroRotator : CleanDir.Rotation();
+	AEdenMagicVfxActor* Fx = World->SpawnActor<AEdenMagicVfxActor>(AEdenMagicVfxActor::StaticClass(), Location, SpawnRot, Params);
 	if (Fx)
 	{
 		Fx->InitPreset(Preset, CleanDir, RadiusCm, AccentColor);
@@ -96,6 +99,7 @@ UMaterialInstanceDynamic* AEdenMagicVfxActor::CreateRunicCircleMaterial(UObject*
 	{
 		Mid->SetTextureParameterValue(TEXT("SlateUI"), Tex);
 		Mid->SetVectorParameterValue(TEXT("TintColorAndOpacity"), HdrTint);
+		Mid->SetScalarParameterValue(TEXT("OpacityFromTexture"), 1.0f);
 	}
 	return Mid;
 }
@@ -106,26 +110,32 @@ void AEdenMagicVfxActor::SpawnRunicDisc(const FString& TexFile, const FVector& L
 	UMaterialInstanceDynamic* Mid = CreateRunicCircleMaterial(this, TexFile, HdrTint);
 	if (!Mid) { return; }
 
-	UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(this);
-	Comp->SetStaticMesh(PlaneMesh);
-	Comp->SetMaterial(0, Mid);
-	Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Comp->SetCastShadow(false);
-	Comp->SetReceivesDecals(false);
-	Comp->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
-	Comp->SetRelativeLocation(LocalOffset);
-	Comp->SetRelativeRotation(LocalRot);
-	Comp->SetRelativeScale3D(FVector(StartScale, StartScale, 1.f));
-	Comp->RegisterComponent();
+	// Spawn paired front (+Z up) and back (-Z down, Roll+180) planes so Widget3DPassThrough glows HDR from BOTH above and below!
+	for (int32 Face = 0; Face < 2; ++Face)
+	{
+		UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(this);
+		Comp->SetStaticMesh(PlaneMesh);
+		Comp->SetMaterial(0, Mid);
+		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Comp->SetCastShadow(false);
+		Comp->SetReceivesDecals(false);
+		Comp->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
+		Comp->SetRelativeLocation(LocalOffset + FVector(0.f, 0.f, Face == 0 ? 0.5f : -0.5f));
+		FRotator FaceRot = LocalRot;
+		if (Face == 1) { FaceRot.Roll += 180.f; }
+		Comp->SetRelativeRotation(FaceRot);
+		Comp->SetRelativeScale3D(FVector(StartScale, StartScale, 1.f));
+		Comp->RegisterComponent();
 
-	FRunicDiscState St;
-	St.Comp = Comp;
-	St.Mid = Mid;
-	St.BaseTint = HdrTint;
-	St.StartScale = StartScale;
-	St.EndScale = EndScale;
-	St.SpinDegPerSec = SpinDegPerSec;
-	RunicDiscs.Add(St);
+		FRunicDiscState St;
+		St.Comp = Comp;
+		St.Mid = Mid;
+		St.BaseTint = HdrTint;
+		St.StartScale = StartScale;
+		St.EndScale = EndScale;
+		St.SpinDegPerSec = (Face == 0) ? SpinDegPerSec : -SpinDegPerSec;
+		RunicDiscs.Add(St);
+	}
 }
 
 void AEdenMagicVfxActor::SpawnRisingRuneRing(int32 Count, float RingRadiusCm, float RiseSpeed, const FLinearColor& HdrTint)
@@ -248,9 +258,8 @@ void AEdenMagicVfxActor::InitPreset(EEdenVfxPreset InPreset, const FVector& InDi
 			// Rising glowing vertical Elder Futhark runes around the base
 			SpawnRisingRuneRing(12, TargetRadiusCm * 0.55f, 190.f, GoldEmber);
 		}
-		// Ground fire ring + smoke plumes
-		SpawnTranslucentPlumes(FireSpriteMat, 8, TargetRadiusCm * 0.42f, 1.6f, 4.2f, 240.f);
-		SpawnTranslucentPlumes(SmokeSpriteMat, 5, TargetRadiusCm * 0.45f, 2.0f, 5.2f, 310.f);
+		// Low golden-orange ground fire ring (no giant opaque white smoke wall blocking the sky circles)
+		SpawnTranslucentPlumes(FireSpriteMat, 6, TargetRadiusCm * 0.40f, 0.9f, 2.2f, 110.f);
 		break;
 
 	case EEdenVfxPreset::WindGustRings:

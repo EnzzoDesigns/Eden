@@ -32,6 +32,7 @@ public:
 	void SetLinkedLegacyMenu(UUserWidget* InLegacyMenu) { LinkedLegacyMenu = InLegacyMenu; }
 	void Refresh();
 	void Close();
+	void SelectTab(int32 TabIndex) { SetActiveTab(TabIndex); }
 	UButton* GetFirstFocusTarget() const { return ResumeCardBtn; }
 
 	FEdenClassMenuClosed OnClosed;

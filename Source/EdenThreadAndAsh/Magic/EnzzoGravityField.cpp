@@ -35,11 +35,12 @@ AEnzzoGravityField::AEnzzoGravityField()
 		CoreMesh->SetStaticMesh(SphereFinder.Object);
 	}
 
+	// Flip Singularity planes Roll+180 so their +Z glowing front-face points DOWN toward the player/camera!
 	EnergyRingMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SingularityRing"));
 	EnergyRingMesh->SetupAttachment(RootComponent);
 	EnergyRingMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	EnergyRingMesh->SetCastShadow(false);
-	EnergyRingMesh->SetRelativeRotation(FRotator(14.0f, 0.0f, -10.0f));
+	EnergyRingMesh->SetRelativeRotation(FRotator(14.0f, 0.0f, 170.0f));
 	EnergyRingMesh->SetRelativeScale3D(FVector(7.5f, 7.5f, 1.0f));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneFinder(TEXT("/Engine/BasicShapes/Plane.Plane"));
 	if (PlaneFinder.Succeeded())
@@ -51,12 +52,35 @@ AEnzzoGravityField::AEnzzoGravityField()
 	InnerPhotonRing->SetupAttachment(RootComponent);
 	InnerPhotonRing->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	InnerPhotonRing->SetCastShadow(false);
-	InnerPhotonRing->SetRelativeRotation(FRotator(-18.0f, 0.0f, 12.0f));
+	InnerPhotonRing->SetRelativeRotation(FRotator(-18.0f, 0.0f, 192.0f));
 	InnerPhotonRing->SetRelativeScale3D(FVector(3.4f, 3.4f, 1.0f));
 	if (PlaneFinder.Succeeded())
 	{
 		InnerPhotonRing->SetStaticMesh(PlaneFinder.Object);
 	}
+
+	// Small Magic hole.js: level rune circle above the hole and one below (front-face down toward player)
+	UpperRuneRing = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("UpperRuneRing"));
+	UpperRuneRing->SetupAttachment(RootComponent);
+	UpperRuneRing->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	UpperRuneRing->SetCastShadow(false);
+	UpperRuneRing->SetRelativeLocation(FVector(0.f, 0.f, 130.f));
+	UpperRuneRing->SetRelativeRotation(FRotator(0.f, 0.f, 180.f));
+	UpperRuneRing->SetRelativeScale3D(FVector(4.6f, 4.6f, 1.0f));
+	if (PlaneFinder.Succeeded()) { UpperRuneRing->SetStaticMesh(PlaneFinder.Object); }
+
+	LowerRuneRing = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LowerRuneRing"));
+	LowerRuneRing->SetupAttachment(RootComponent);
+	LowerRuneRing->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	LowerRuneRing->SetCastShadow(false);
+	LowerRuneRing->SetRelativeLocation(FVector(0.f, 0.f, -130.f));
+	LowerRuneRing->SetRelativeRotation(FRotator(0.f, 0.f, 180.f));
+	LowerRuneRing->SetRelativeScale3D(FVector(4.2f, 4.2f, 1.0f));
+	if (PlaneFinder.Succeeded()) { LowerRuneRing->SetStaticMesh(PlaneFinder.Object); }
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> RockFinder(TEXT("/Game/LowPolyMarket/Meshes/SM_Rock_02.SM_Rock_02"));
+	if (RockFinder.Succeeded()) { DebrisRockMesh = RockFinder.Object; }
+	else if (SphereFinder.Succeeded()) { DebrisRockMesh = SphereFinder.Object; }
 
 	Effect = CreateDefaultSubobject<UNiagaraComponent>(TEXT("Distortion"));
 	Effect->SetupAttachment(RootComponent);
@@ -96,13 +120,15 @@ void AEnzzoGravityField::BeginPlay()
 
 	if (CoreMesh)
 	{
-		// Pitch-black event horizon core (Small Magic black hole center)
+		// Pitch-black event horizon core (explicit BasicShapeMaterial so it never shows WorldGrid checkerboard!)
 		CoreMesh->SetRelativeScale3D(FVector(1.45f));
-		if (UMaterialInstanceDynamic* Mat = CoreMesh->CreateAndSetMaterialInstanceDynamic(0))
+		if (UMaterialInterface* BaseShapeMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
 		{
-			Mat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(0.005f, 0.002f, 0.015f, 1.0f));
-			Mat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.005f, 0.002f, 0.015f, 1.0f));
-			Mat->SetVectorParameterValue(TEXT("EmissiveColor"), FLinearColor(0.02f, 0.005f, 0.05f, 1.0f));
+			if (UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(BaseShapeMat, this))
+			{
+				Mat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.0f, 0.0f, 0.0f, 1.0f));
+				CoreMesh->SetMaterial(0, Mat);
+			}
 		}
 	}
 	if (EnergyRingMesh)
@@ -127,6 +153,41 @@ void AEnzzoGravityField::BeginPlay()
 		else
 		{
 			InnerPhotonRing->SetVisibility(false);
+		}
+	}
+	if (UpperRuneRing)
+	{
+		if (UMaterialInstanceDynamic* UpMat = AEdenMagicVfxActor::CreateRunicCircleMaterial(this, TEXT("T_SmallMagic_RunicCircle.png"), FLinearColor(4.5f, 1.6f, 8.8f, 0.9f)))
+		{
+			UpperRuneRing->SetMaterial(0, UpMat);
+			UpperRuneRing->SetVisibility(true);
+		}
+	}
+	if (LowerRuneRing)
+	{
+		if (UMaterialInstanceDynamic* LoMat = AEdenMagicVfxActor::CreateRunicCircleMaterial(this, TEXT("T_SmallMagic_RunicCircle.png"), FLinearColor(4.5f, 1.6f, 8.8f, 0.9f)))
+		{
+			LowerRuneRing->SetMaterial(0, LoMat);
+			LowerRuneRing->SetVisibility(true);
+		}
+	}
+
+	// Spawn 8 orbiting debris rock chunks circling the accretion disc (Small Magic hole.js visual silhouette)
+	if (DebrisRockMesh)
+	{
+		for (int32 i = 0; i < 8; ++i)
+		{
+			const float Angle = (2.0f * PI * i) / 8.0f;
+			const float OrbitR = 165.0f + (i % 3) * 55.0f;
+			UStaticMeshComponent* Rock = NewObject<UStaticMeshComponent>(this);
+			Rock->SetStaticMesh(DebrisRockMesh);
+			Rock->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Rock->SetCastShadow(false);
+			Rock->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
+			Rock->SetRelativeLocation(FVector(FMath::Cos(Angle) * OrbitR, FMath::Sin(Angle) * OrbitR, FMath::Sin(Angle * 2.f) * 35.f));
+			Rock->SetRelativeScale3D(FVector(FMath::FRandRange(0.28f, 0.55f)));
+			Rock->RegisterComponent();
+			OrbitingDebris.Add(Rock);
 		}
 	}
 
@@ -177,6 +238,25 @@ void AEnzzoGravityField::ApplyPull()
 	if (InnerPhotonRing)
 	{
 		InnerPhotonRing->AddLocalRotation(FRotator(0.0f, -42.0f, 0.0f));
+	}
+	if (UpperRuneRing)
+	{
+		UpperRuneRing->AddLocalRotation(FRotator(0.0f, 18.0f, 0.0f));
+	}
+	if (LowerRuneRing)
+	{
+		LowerRuneRing->AddLocalRotation(FRotator(0.0f, -22.0f, 0.0f));
+	}
+	OrbitPhase += 0.28f;
+	for (int32 i = 0; i < OrbitingDebris.Num(); ++i)
+	{
+		if (UStaticMeshComponent* Rock = OrbitingDebris[i])
+		{
+			const float Angle = (2.0f * PI * i) / FMath::Max(1, OrbitingDebris.Num()) + OrbitPhase * (1.0f + 0.15f * (i % 3));
+			const float OrbitR = 165.0f + (i % 3) * 55.0f;
+			Rock->SetRelativeLocation(FVector(FMath::Cos(Angle) * OrbitR, FMath::Sin(Angle) * OrbitR, FMath::Sin(Angle * 2.f) * 38.f));
+			Rock->AddLocalRotation(FRotator(15.f, 22.f, 10.f));
+		}
 	}
 
 	TArray<FOverlapResult> Hits;

@@ -104,6 +104,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "MagicLab|Phase4")
 	void EndExplosionCharge();
 
+	/** Starts and immediately detonates Explosion for automated playtest verification. */
+	void TriggerInstantExplosionForTest();
+
 	UFUNCTION(BlueprintCallable, Category = "MagicLab")
 	void CancelActiveCast();
 

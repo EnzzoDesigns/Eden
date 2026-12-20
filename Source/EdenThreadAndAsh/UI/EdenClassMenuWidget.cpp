@@ -8,6 +8,7 @@
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
+#include "Components/ButtonSlot.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
@@ -153,7 +154,12 @@ UButton* UEdenClassMenuWidget::MakeActionCard(const FString& Title, const FStrin
 		OS->SetVerticalAlignment(VAlign_Bottom);
 	}
 
-	B->AddChild(CardSize);
+	if (UButtonSlot* BS = Cast<UButtonSlot>(B->AddChild(CardSize)))
+	{
+		BS->SetHorizontalAlignment(HAlign_Fill);
+		BS->SetVerticalAlignment(VAlign_Fill);
+		BS->SetPadding(FMargin(0.f));
+	}
 	OutTitle = T1;
 	OutSub = T2;
 	return B;
@@ -680,9 +686,9 @@ void UEdenClassMenuWidget::Refresh()
 	if (MainFrameBorder)
 	{
 		const FLinearColor FrameBg = bOwl
-			? FLinearColor(0.032f, 0.022f, 0.062f, 0.97f)
-			: FLinearColor(0.020f, 0.035f, 0.032f, 0.97f);
-		MainFrameBorder->SetBrush(Rounded(FrameBg, bOwl ? OwlAccent : GoldTrim, 2.4f, 14.f));
+			? FLinearColor(0.028f, 0.018f, 0.052f, 0.99f)
+			: FLinearColor(0.022f, 0.020f, 0.036f, 0.99f);
+		MainFrameBorder->SetBrush(Rounded(FrameBg, bOwl ? OwlAccent : GoldBright, 2.2f, 12.f));
 	}
 	if (HeroCardOwlBorder)
 	{

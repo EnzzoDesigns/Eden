@@ -57,8 +57,11 @@ void UEdenDestructionManagerSubsystem::SeedDefaultEdenRegions()
 		Sanctuary.RegionId = TEXT("LivingCanopy_Sanctuary");
 		Sanctuary.Center = FVector(0.0f, 0.0f, 0.0f);
 		Sanctuary.RadiusCm = 1200.0f;
-		Sanctuary.Policy = EEdenDestructionPolicy::Protected;
+		// PartialDestruction around spawn hub: props, foliage, crates, windows, and test buildings break & auto-reset,
+		// while Riverheart and Bayhold remain strictly Protected settlements.
+		Sanctuary.Policy = EEdenDestructionPolicy::PartialDestruction;
 		Sanctuary.ResetPolicy = EEdenDestructionResetPolicy::ResetAfterTimer;
+		Sanctuary.ResetDelaySec = 60.0f;
 		Sanctuary.Priority = 90;
 		RegionDefs.Add(Sanctuary);
 	}

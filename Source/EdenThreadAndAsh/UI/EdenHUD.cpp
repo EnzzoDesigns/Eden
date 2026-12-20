@@ -1,4 +1,5 @@
 #include "UI/EdenHUD.h"
+#include "Environment/EdenDestructibleStructure.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -837,4 +838,64 @@ void AEdenHUD::HandleBarActionInput(EEdenBarAction Action)
 			DC->CastSlashAbility(EEdenSlashAbility::ArcSlash);
 		}
 	}
+}
+
+void AEdenHUD::EdenCloseMenu()
+{
+	if (ClassMenuWidget && ClassMenuWidget->IsInViewport())
+	{
+		ClassMenuWidget->Close();
+	}
+}
+
+void AEdenHUD::EdenMenuTab(int32 TabIndex)
+{
+	if (ClassMenuWidget && ClassMenuWidget->IsInViewport())
+	{
+		ClassMenuWidget->SelectTab(TabIndex);
+	}
+}
+
+void AEdenHUD::EdenCastActiveSpell()
+{
+	APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
+	if (!P) { return; }
+	if (UEnzzoMagicComponent* M = P->FindComponentByClass<UEnzzoMagicComponent>())
+	{
+		if (!M->IsMagicStanceActive()) { M->SetMagicStanceActive(true); }
+		M->BeginCast();
+	}
+}
+
+void AEdenHUD::EdenDetonateExplosionNow()
+{
+	APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
+	if (!P) { return; }
+	if (UEnzzoMagicComponent* M = P->FindComponentByClass<UEnzzoMagicComponent>())
+	{
+		if (!M->IsMagicStanceActive()) { M->SetMagicStanceActive(true); }
+		M->SelectLabSpell(EEnzzoMagicLabSpell::Explosion);
+		M->TriggerInstantExplosionForTest();
+	}
+}
+
+void AEdenHUD::EdenMeleeAttack()
+{
+	APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
+	if (!P) { return; }
+	if (UEdenDeerCombatComponent* DC = P->FindComponentByClass<UEdenDeerCombatComponent>())
+	{
+		DC->PerformMeleeStrike();
+	}
+}
+
+void AEdenHUD::EdenSpawnBuilding()
+{
+	APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
+	UWorld* W = GetWorld();
+	if (!P || !W) { return; }
+	const FVector SpawnLoc = P->GetActorLocation() + P->GetActorForwardVector() * 720.0f;
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	W->SpawnActor<AEdenDestructibleStructure>(AEdenDestructibleStructure::StaticClass(), SpawnLoc, P->GetActorRotation(), Params);
 }

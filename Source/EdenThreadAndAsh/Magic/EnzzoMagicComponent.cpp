@@ -1101,7 +1101,7 @@ void UEnzzoMagicComponent::BeginSingularity()
 	{
 		SpawnLoc = AimOrigin + AimDir * MaxRangeCm;
 	}
-	SpawnLoc.Z += 110.0f;
+	SpawnLoc.Z += 310.0f;
 
 	FActorSpawnParameters SpawnParams;
 	SpawnParams.Owner = OwnerActor;
@@ -1451,7 +1451,19 @@ void UEnzzoMagicComponent::BeginExplosionCharge()
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, RuneVfx, ExplosionTargetPoint + FVector(0.f, 0.f, 55.f), FRotator::ZeroRotator, FVector(2.5f));
 	}
+	// Spawn Small Magic blast.js 6-tier stacked glowing sky circles right as charge begins
+	AEdenMagicVfxActor::SpawnEffect(World, EEdenVfxPreset::ExplosionBurst, ExplosionTargetPoint, FVector::UpVector, FEnzzoMagicLabConfig::ExplosionParams().RadiusCm());
 	UpdateTickState();
+}
+
+void UEnzzoMagicComponent::TriggerInstantExplosionForTest()
+{
+	BeginExplosionCharge();
+	if (bChargingExplosion)
+	{
+		ChargeSeconds = FEnzzoMagicLabConfig::ExplosionChargeTimeSec + 0.1f;
+		DetonateExplosion();
+	}
 }
 
 void UEnzzoMagicComponent::EndExplosionCharge()

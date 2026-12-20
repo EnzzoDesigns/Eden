@@ -48,6 +48,20 @@ protected:
 	TObjectPtr<UStaticMeshComponent> InnerPhotonRing;
 
 	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UStaticMeshComponent> UpperRuneRing;
+
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UStaticMeshComponent> LowerRuneRing;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> OrbitingDebris;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> DebrisRockMesh;
+
+	float OrbitPhase = 0.0f;
+
+	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UNiagaraComponent> Effect;
 
 private:
