@@ -228,6 +228,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Animations")
 	TObjectPtr<UAnimMontage> ChannelLoopMontage;
 
+	/** Two-handed double open-palm hold montage (IMG_0459) used for heavy/twin-palm channeled spells. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Animations")
+	TObjectPtr<UAnimMontage> DualPalmChannelMontage;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Animations")
 	TObjectPtr<UAnimMontage> ExplosionChargeMontage;
 

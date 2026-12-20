@@ -79,9 +79,10 @@ UEnzzoMagicComponent::UEnzzoMagicComponent()
 	RuneVfx = R.Object;
 	GravityVfx = G.Object;
 
-	// Default authored magic montages (IMG_0457 open-palm cast defaults; fully editable in Details -> Magic|Animations!)
+	// Default authored magic montages (IMG_0457 single-palm & IMG_0459 dual-palm defaults; fully editable in Details -> Magic|Animations!)
 	static ConstructorHelpers::FObjectFinder<UAnimMontage> MPalmFire(TEXT("/Game/Characters/DeerArcher/Animations/Custom/AM_Eden_PalmCast_Fire.AM_Eden_PalmCast_Fire"));
 	static ConstructorHelpers::FObjectFinder<UAnimMontage> MPalmHold(TEXT("/Game/Characters/DeerArcher/Animations/Custom/AM_Eden_PalmCast_Hold.AM_Eden_PalmCast_Hold"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MDualPalm(TEXT("/Game/Characters/DeerArcher/Animations/Custom/AM_Eden_DualPalmCast_Hold.AM_Eden_DualPalmCast_Hold"));
 	static ConstructorHelpers::FObjectFinder<UAnimMontage> MFireFallback(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Magic_1HAttack.AM_DeerArcher_Magic_1HAttack"));
 	static ConstructorHelpers::FObjectFinder<UAnimMontage> MChanFallback(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Magic_2HCast.AM_DeerArcher_Magic_2HCast"));
 	static ConstructorHelpers::FObjectFinder<UAnimMontage> MExp(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Magic_AreaAttack.AM_DeerArcher_Magic_AreaAttack"));
@@ -89,7 +90,8 @@ UEnzzoMagicComponent::UEnzzoMagicComponent()
 	else if (MFireFallback.Succeeded()) { FireboltMontage = MFireFallback.Object; }
 	if (MPalmHold.Succeeded())          { ChannelLoopMontage = MPalmHold.Object; }
 	else if (MChanFallback.Succeeded()) { ChannelLoopMontage = MChanFallback.Object; }
-	if (MChanFallback.Succeeded())      { ExplosionChargeMontage = MChanFallback.Object; }
+	if (MDualPalm.Succeeded())          { DualPalmChannelMontage = MDualPalm.Object; ExplosionChargeMontage = MDualPalm.Object; }
+	else if (MChanFallback.Succeeded()) { DualPalmChannelMontage = MChanFallback.Object; ExplosionChargeMontage = MChanFallback.Object; }
 	if (MExp.Succeeded())               { ExplosionDetonateMontage = MExp.Object; }
 }
 
@@ -624,8 +626,8 @@ void UEnzzoMagicComponent::BeginWind()
 	WindPulseTimer = 0.0f;
 	SetState(EEnzzoCastState::Casting);
 	EnsureVisualHelpers();
-	ActiveChannelMontage = ChannelLoopMontage;
-	PlayMagicMontage(ChannelLoopMontage, 1.0f);
+	ActiveChannelMontage = DualPalmChannelMontage ? DualPalmChannelMontage : ChannelLoopMontage;
+	PlayMagicMontage(ActiveChannelMontage.Get(), 1.0f);
 	CastWind();
 	UpdateTickState();
 }
@@ -1019,8 +1021,15 @@ void UEnzzoMagicComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 
 	if (IsChannelingSpell())
 	{
-		// Keep channeling montage looping smoothly for the full hold duration
-		UAnimMontage* DesiredMontage = bChargingExplosion ? ExplosionChargeMontage.Get() : ChannelLoopMontage.Get();
+		// Keep channeling montage looping smoothly for the full hold duration:
+		// - Firebolt Burst -> single-hand right palm (ChannelLoopMontage, IMG_0457)
+		// - Explosion Charge -> ExplosionChargeMontage (defaults to DualPalmChannelMontage, IMG_0459)
+		// - All other twin-palm channeled spells (Charged Blast, Singularity, Wind, Frost, Gravity) -> DualPalmChannelMontage (IMG_0459)
+		UAnimMontage* DesiredMontage = bChannelingFireboltBurst
+			? ChannelLoopMontage.Get()
+			: (bChargingExplosion
+				? ExplosionChargeMontage.Get()
+				: (DualPalmChannelMontage ? DualPalmChannelMontage.Get() : ChannelLoopMontage.Get()));
 		if (DesiredMontage)
 		{
 			if (ACharacter* Char = Cast<ACharacter>(GetOwner()))
