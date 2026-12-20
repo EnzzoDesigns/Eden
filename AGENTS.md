@@ -23,6 +23,9 @@ This project uses Unreal Engine 5.9 Preview with full AI Agent integration (Open
 ## Headless & Editor Scripting (macOS)
 
 ```bash
+# Fast low-noise incremental build + optional headless tests (preferred for credit efficiency)
+./Scripts/build_eden.sh --test Eden.Magic
+
 # Run Python script in headless editor
 "/Users/Shared/Epic Games/UE_5.9/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "/Users/enzzodesigns/CREATIVE WORKS/GameDev/EdenThreadAndAsh/EdenThreadAndAsh.uproject" -AgentMode -run=pythonscript -script=<file.py>
 
