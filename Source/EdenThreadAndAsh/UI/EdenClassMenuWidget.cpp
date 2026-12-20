@@ -32,7 +32,7 @@ namespace EdenWardenStyle
 	static const FLinearColor GoldTrim(0.76f, 0.57f, 0.24f, 1.0f);
 	static const FLinearColor Cream(0.98f, 0.94f, 0.84f, 1.0f);
 	static const FLinearColor Muted(0.76f, 0.72f, 0.62f, 1.0f);
-	static const FLinearColor ObsidianBg(0.032f, 0.036f, 0.055f, 0.96f);
+	static const FLinearColor ObsidianBg(0.032f, 0.036f, 0.055f, 0.99f);
 	static const FLinearColor CardDark(0.055f, 0.060f, 0.090f, 0.95f);
 	static const FLinearColor EmeraldFill(0.06f, 0.24f, 0.14f, 0.96f);
 	static const FLinearColor OwlAccent(0.68f, 0.48f, 1.00f, 1.0f);
@@ -186,20 +186,16 @@ void UEdenClassMenuWidget::BuildTree()
 		S->SetOffsets(FMargin(0.f));
 	}
 
-	// Centered main Warden container framed cleanly between the left Owl & right Guardian art flanks
-	USizeBox* CenterBox = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("CenterBox"));
-	CenterBox->SetWidthOverride(1020.f);
-	if (UCanvasPanelSlot* S = Root->AddChildToCanvas(CenterBox))
-	{
-		S->SetAnchors(FAnchors(0.5f, 0.56f));
-		S->SetAlignment(FVector2D(0.5f, 0.5f));
-		S->SetAutoSize(true);
-	}
-
+	// Responsive main Warden container covering the center mockup area while framing
+	// the illustrated Owl (left), Anubis Guardian (right), and EDEN emblem + PAUSED header (top).
 	MainFrameBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("MainFrame"));
 	MainFrameBorder->SetBrush(Rounded(ObsidianBg, GoldTrim, 2.f, 14.f));
-	MainFrameBorder->SetPadding(FMargin(26.f, 18.f));
-	CenterBox->AddChild(MainFrameBorder);
+	MainFrameBorder->SetPadding(FMargin(24.f, 16.f));
+	if (UCanvasPanelSlot* S = Root->AddChildToCanvas(MainFrameBorder))
+	{
+		S->SetAnchors(FAnchors(0.105f, 0.145f, 0.895f, 0.965f));
+		S->SetOffsets(FMargin(0.f));
+	}
 
 	UVerticalBox* VB = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("MainColumn"));
 	MainFrameBorder->SetContent(VB);
@@ -219,10 +215,6 @@ void UEdenClassMenuWidget::BuildTree()
 		}
 		return T;
 	};
-
-	// Emblem Header
-	AddCenteredText(TEXT("EDEN"), "Bold", 28, GoldBright, FMargin(0.f, 0.f, 0.f, 0.f));
-	AddCenteredText(TEXT("THREAD & ASH"), "Bold", 11, GoldTrim, FMargin(0.f, 0.f, 0.f, 12.f));
 
 	// Top Tab Bar: CHARACTER | INVENTORY | SKILLS & MAGIC | FAST TRAVEL | QUESTS | CONTROLS | SETTINGS
 	UHorizontalBox* TabBar = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("TopTabBar"));
