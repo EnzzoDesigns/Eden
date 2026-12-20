@@ -144,6 +144,7 @@ void UEnzzoMagicComponent::BeginPlay()
 void UEnzzoMagicComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
 	CancelActiveCast();
+	ClearDramaticScreenShake();
 	HideVisualHelpers();
 
 	if (APawn* OwnerPawn = Cast<APawn>(GetOwner()))
@@ -481,23 +482,84 @@ float UEnzzoMagicComponent::GetHoldPowerMultiplier(bool& bOutPerfectWindow) cons
 	{
 		return FireboltBurstDamageScale;
 	}
-	const float T = ChannelHoldSeconds;
-	if (T <= 0.05f)
+	if (ChannelHoldSeconds <= 0.05f || MaxMP <= 0.0f)
 	{
 		return 1.0f;
 	}
-	if (T >= PerfectTimingStartSec && T <= PerfectTimingEndSec)
+	const float ThresholdMP = MaxMP * FMath::Clamp(PerfectTimingMPThresholdRatio, 0.05f, 0.45f);
+	// Perfect-Timing Sweet Spot activates RIGHT BEFORE MP runs out (0 < CurrentMP <= ThresholdMP)!
+	if (ChannelHoldSeconds >= 0.35f && CurrentMP > 0.0f && CurrentMP <= ThresholdMP)
 	{
 		bOutPerfectWindow = true;
 		return PerfectTimingMultiplier;
 	}
-	if (T < PerfectTimingStartSec)
+	// Before hitting the pre-empty sweet spot, holding progressively ramps power 1.0x -> 1.45x as MP drains
+	const float DrainDenom = FMath::Max(1.0f, MaxMP - ThresholdMP);
+	const float DrainAlpha = FMath::Clamp((MaxMP - CurrentMP) / DrainDenom, 0.0f, 1.0f);
+	return FMath::Lerp(1.0f, 1.45f, DrainAlpha);
+}
+
+void UEnzzoMagicComponent::UpdateDramaticScreenShake(float DeltaTime)
+{
+	AActor* OwnerActor = GetOwner();
+	if (!OwnerActor) { return; }
+
+	bool bInPerfect = false;
+	GetHoldPowerMultiplier(bInPerfect);
+	const bool bActiveWindow = bInPerfect && IsChannelingSpell() && !bChannelingFireboltBurst;
+
+	if (PerfectReleaseShakeTimer > 0.0f)
 	{
-		const float Alpha = FMath::Clamp(T / FMath::Max(0.1f, PerfectTimingStartSec), 0.0f, 1.0f);
-		return FMath::Lerp(1.0f, 1.45f, Alpha);
+		PerfectReleaseShakeTimer = FMath::Max(0.0f, PerfectReleaseShakeTimer - DeltaTime);
 	}
-	// Held past sweet spot: still strong sustained power (1.40x), rewarding timed releases with 1.85x peak
-	return 1.40f;
+
+	if (!bActiveWindow && PerfectReleaseShakeTimer <= 0.0f)
+	{
+		ClearDramaticScreenShake();
+		return;
+	}
+
+	UCameraComponent* Cam = ShakenCamera.Get();
+	if (!Cam)
+	{
+		Cam = OwnerActor->FindComponentByClass<UCameraComponent>();
+		if (!Cam) { return; }
+		ShakenCamera = Cam;
+		SavedCameraBaseRelLoc = Cam->GetRelativeLocation();
+	}
+
+	float Amp = 0.0f;
+	if (bActiveWindow)
+	{
+		const float ThresholdMP = FMath::Max(1.0f, MaxMP * PerfectTimingMPThresholdRatio);
+		// Rises from 75% to 135% amplitude as MP approaches 0 for dramatic tension!
+		const float Urgency = 1.0f - FMath::Clamp(CurrentMP / ThresholdMP, 0.0f, 1.0f);
+		Amp = PerfectWindowShakeAmplitudeCm * FMath::Lerp(0.75f, 1.35f, Urgency);
+	}
+	if (PerfectReleaseShakeTimer > 0.0f)
+	{
+		const float Decay = FMath::Clamp(PerfectReleaseShakeTimer / 0.28f, 0.0f, 1.0f);
+		Amp = FMath::Max(Amp, PerfectReleaseShakeAmplitudeCm * Decay * Decay);
+	}
+
+	const float T = VisualTime;
+	const FVector ShakeOffset(
+		FMath::Sin(T * 43.0f) * Amp * 0.45f,
+		FMath::Sin(T * 57.0f + 1.3f) * Amp,
+		FMath::Cos(T * 49.0f + 0.7f) * Amp * 0.85f);
+	Cam->SetRelativeLocation(SavedCameraBaseRelLoc + ShakeOffset);
+	bCameraShakeApplied = true;
+}
+
+void UEnzzoMagicComponent::ClearDramaticScreenShake()
+{
+	if (!bCameraShakeApplied) { return; }
+	if (UCameraComponent* Cam = ShakenCamera.Get())
+	{
+		Cam->SetRelativeLocation(SavedCameraBaseRelLoc);
+	}
+	bCameraShakeApplied = false;
+	ShakenCamera.Reset();
 }
 
 bool UEnzzoMagicComponent::ConsumeMP(float Amount)
@@ -755,7 +817,7 @@ void UEnzzoMagicComponent::EndGravity()
 	UpdateAim();
 	bool bPerfect = false;
 	const float PowerMult = GetHoldPowerMultiplier(bPerfect);
-	if (bPerfect) { PerfectReleaseFlashTimer = 1.0f; }
+	if (bPerfect) { PerfectReleaseFlashTimer = 1.0f; PerfectReleaseShakeTimer = 0.28f; }
 	ChannelHoldSeconds = 0.0f;
 	ReleaseHeldPrimitive(true, PowerMult);
 
@@ -813,7 +875,7 @@ void UEnzzoMagicComponent::EndCharge()
 	UpdateAim();
 	bool bPerfect = false;
 	const float PowerMult = GetHoldPowerMultiplier(bPerfect);
-	if (bPerfect) { PerfectReleaseFlashTimer = 1.0f; }
+	if (bPerfect) { PerfectReleaseFlashTimer = 1.0f; PerfectReleaseShakeTimer = 0.28f; }
 	ChannelHoldSeconds = 0.0f;
 	FEnzzoBlastParams Params = FEnzzoMagicRules::ComputeBlastParams(Level);
 	Params.Damage *= PowerMult;
@@ -916,7 +978,7 @@ void UEnzzoMagicComponent::UpdateTickState()
 	{
 		if (Cooldowns[i] > 0.0f) { bHasCooldown = true; break; }
 	}
-	const bool bActive = bMagicStanceActive || IsChannelingSpell() || bHoldingFirebolt || bHasCooldown || KickTimer > 0.0f || FireboltHandCircleTimer > 0.0f || PerfectReleaseFlashTimer > 0.0f || CurrentMP < MaxMP;
+	const bool bActive = bMagicStanceActive || IsChannelingSpell() || bHoldingFirebolt || bHasCooldown || KickTimer > 0.0f || FireboltHandCircleTimer > 0.0f || PerfectReleaseFlashTimer > 0.0f || PerfectReleaseShakeTimer > 0.0f || bCameraShakeApplied || CurrentMP < MaxMP;
 	SetComponentTickEnabled(bActive);
 }
 
@@ -1062,6 +1124,7 @@ void UEnzzoMagicComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 		HideVisualHelpers();
 	}
 
+	UpdateDramaticScreenShake(DeltaTime);
 	UpdateTickState();
 }
 
@@ -1499,7 +1562,7 @@ void UEnzzoMagicComponent::EndSingularity()
 	}
 	bool bPerfect = false;
 	const float PowerMult = GetHoldPowerMultiplier(bPerfect);
-	if (bPerfect) { PerfectReleaseFlashTimer = 1.0f; }
+	if (bPerfect) { PerfectReleaseFlashTimer = 1.0f; PerfectReleaseShakeTimer = 0.28f; }
 	ChannelHoldSeconds = 0.0f;
 	ActiveSingularity->ReleaseAndFling(PowerMult);
 	ActiveSingularity.Reset();
@@ -1922,7 +1985,7 @@ void UEnzzoMagicComponent::DetonateExplosion()
 
 	bool bPerfect = false;
 	const float PowerMult = GetHoldPowerMultiplier(bPerfect);
-	if (bPerfect) { PerfectReleaseFlashTimer = 1.0f; }
+	if (bPerfect) { PerfectReleaseFlashTimer = 1.0f; PerfectReleaseShakeTimer = 0.28f; }
 	ChannelHoldSeconds = 0.0f;
 
 	FEnzzoBlastParams Params = FEnzzoMagicLabConfig::ExplosionParams();
@@ -2308,8 +2371,9 @@ FEnzzoMagicHudState UEnzzoMagicComponent::GetMagicHudState() const
 	Out.ChannelPowerMultiplier = GetHoldPowerMultiplier(bPerfectNow);
 	Out.bInPerfectWindow = bPerfectNow && IsChannelingSpell() && !bChannelingFireboltBurst;
 	Out.bPerfectReleaseFlash = PerfectReleaseFlashTimer > 0.0f;
-	Out.ResonanceProgress = (!bChannelingFireboltBurst && IsChannelingSpell())
-		? FMath::Clamp(ChannelHoldSeconds / FMath::Max(0.1f, PerfectTimingEndSec), 0.0f, 1.0f)
+	const float ThresholdMP = MaxMP * FMath::Clamp(PerfectTimingMPThresholdRatio, 0.05f, 0.45f);
+	Out.ResonanceProgress = (!bChannelingFireboltBurst && IsChannelingSpell() && MaxMP > 0.0f)
+		? FMath::Clamp((MaxMP - CurrentMP) / FMath::Max(1.0f, MaxMP - ThresholdMP), 0.0f, 1.0f)
 		: 0.0f;
 	return Out;
 }

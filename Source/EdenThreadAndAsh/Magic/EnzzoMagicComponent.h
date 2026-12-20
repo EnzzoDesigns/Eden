@@ -181,15 +181,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|FireboltBurst", meta = (ClampMin = "0.1", ClampMax = "1.0"))
 	float FireboltBurstDamageScale = 0.62f;
 
-	/** Hold-to-amplify & Perfect-Timing sweet spot for all non-Firebolt spells (opposite of Firebolt burst). */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Timing", meta = (ClampMin = "0.2"))
-	float PerfectTimingStartSec = 1.45f;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Timing", meta = (ClampMin = "0.4"))
-	float PerfectTimingEndSec = 2.15f;
+	/** Hold-to-amplify & Perfect-Timing sweet spot right before MP runs out (opposite of Firebolt burst). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Timing", meta = (ClampMin = "0.05", ClampMax = "0.45"))
+	float PerfectTimingMPThresholdRatio = 0.18f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Timing", meta = (ClampMin = "1.0"))
 	float PerfectTimingMultiplier = 1.85f;
+
+	/** Dramatic screen shake amplitude (cm) while in the pre-empty Perfect-Timing window & on Perfect Release. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Timing", meta = (ClampMin = "0.0"))
+	float PerfectWindowShakeAmplitudeCm = 3.2f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Timing", meta = (ClampMin = "0.0"))
+	float PerfectReleaseShakeAmplitudeCm = 7.5f;
 
 	/** Incremented by destructible props (Phase 2) for HUD counters. */
 	void NotifyPropBroken() { ++BrokenPropCount; }
@@ -349,6 +353,13 @@ private:
 	FVector ResolveHandWorldPos(bool bRightHand) const;
 	void PlayMagicMontage(UAnimMontage* Montage, float PlayRate = 1.0f);
 	void StopChannelMontage();
+	void UpdateDramaticScreenShake(float DeltaTime);
+	void ClearDramaticScreenShake();
+
+	float PerfectReleaseShakeTimer = 0.0f;
+	bool bCameraShakeApplied = false;
+	FVector SavedCameraBaseRelLoc = FVector::ZeroVector;
+	TWeakObjectPtr<class UCameraComponent> ShakenCamera;
 
 	TWeakObjectPtr<UAnimMontage> ActiveChannelMontage;
 

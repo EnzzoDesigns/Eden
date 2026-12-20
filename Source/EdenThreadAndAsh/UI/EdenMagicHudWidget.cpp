@@ -218,7 +218,7 @@ void UEdenMagicHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 		}
 		else if (State.bInPerfectWindow)
 		{
-			Suffix = TEXT("  ★ PERFECT TIMING (1.85x) — RELEASE!");
+			Suffix = TEXT("  ★ PERFECT TIMING (1.85x) — RELEASE NOW!");
 		}
 		else if (State.bFireboltBursting)
 		{
