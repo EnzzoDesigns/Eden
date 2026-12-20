@@ -24,6 +24,8 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void NotifyActorBeginOverlap(AActor* OtherActor) override;
+	virtual void NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp, bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit) override;
 
 public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Components")
@@ -51,6 +53,7 @@ private:
 	void ApplyElementalImpact(AActor* HitActor, UPrimitiveComponent* HitComp, const FHitResult& Hit);
 
 	int32 RemainingPierces = 0;
+	bool bSpawnSettled = false;
 	UPROPERTY() TObjectPtr<UNiagaraSystem> FireVfx;
 	UPROPERTY() TObjectPtr<UNiagaraSystem> FrostVfx;
 	UPROPERTY() TObjectPtr<UNiagaraSystem> SparkVfx;

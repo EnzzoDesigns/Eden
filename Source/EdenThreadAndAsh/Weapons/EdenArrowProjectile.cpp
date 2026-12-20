@@ -127,15 +127,19 @@ void AEdenArrowProjectile::BeginPlay()
 		{
 			CollisionComp->IgnoreActorWhenMoving(Inst, true);
 		}
-		// Re-enable Blueprint overlap events on the next tick (after BP_EdenHUD finishes Set EffectId & Set ChargedDamage)
+		// Re-enable Blueprint overlap/hit events on the next tick (after BP_EdenHUD finishes Set EffectId & Set ChargedDamage)
 		if (UWorld* World = GetWorld())
 		{
-			TWeakObjectPtr<USphereComponent> WeakComp(CollisionComp);
-			World->GetTimerManager().SetTimerForNextTick([WeakComp]()
+			TWeakObjectPtr<AEdenArrowProjectile> WeakSelf(this);
+			World->GetTimerManager().SetTimerForNextTick([WeakSelf]()
 			{
-				if (USphereComponent* C = WeakComp.Get())
+				if (AEdenArrowProjectile* Self = WeakSelf.Get())
 				{
-					C->SetGenerateOverlapEvents(true);
+					Self->bSpawnSettled = true;
+					if (Self->CollisionComp)
+					{
+						Self->CollisionComp->SetGenerateOverlapEvents(true);
+					}
 				}
 			});
 		}
@@ -144,9 +148,27 @@ void AEdenArrowProjectile::BeginPlay()
 	Super::BeginPlay();
 }
 
+void AEdenArrowProjectile::NotifyActorBeginOverlap(AActor* OtherActor)
+{
+	if (!bSpawnSettled)
+	{
+		return;
+	}
+	Super::NotifyActorBeginOverlap(OtherActor);
+}
+
+void AEdenArrowProjectile::NotifyHit(UPrimitiveComponent* MyComp, AActor* Other, UPrimitiveComponent* OtherComp, bool bSelfMoved, FVector HitLocation, FVector HitNormal, FVector NormalImpulse, const FHitResult& Hit)
+{
+	if (!bSpawnSettled)
+	{
+		return;
+	}
+	Super::NotifyHit(MyComp, Other, OtherComp, bSelfMoved, HitLocation, HitNormal, NormalImpulse, Hit);
+}
+
 void AEdenArrowProjectile::OnHit(UPrimitiveComponent* HitComp, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
 {
-	if (!OtherActor || OtherActor == this || OtherActor == GetInstigator() || OtherActor == GetOwner())
+	if (!bSpawnSettled || !OtherActor || OtherActor == this || OtherActor == GetInstigator() || OtherActor == GetOwner())
 	{
 		return;
 	}
