@@ -5,6 +5,8 @@
 #include "Misc/AutomationTest.h"
 #include "Magic/EnzzoMagicRules.h"
 #include "Magic/EnzzoRuneRecognizer.h"
+#include "Magic/EnzzoMagicProp.h"
+#include "Magic/EnzzoMagicPropSubsystem.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -129,6 +131,27 @@ bool FEdenMagicCastStateTest::RunTest(const FString& Parameters)
 	S = FEnzzoRuneRecognizer::NextCastState(S, { 0.0f, false, 0.0f }, 0.3f);
 	TestEqual(TEXT("back to ready after release window"), (int32)S.Name, (int32)EEnzzoLabCastState::Ready);
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEdenMagicPropDestructionTest, "Eden.Magic.PropDestructionRules", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FEdenMagicPropDestructionTest::RunTest(const FString& Parameters)
+{
+	const FIntVector CrateGrid = AEnzzoMagicProp::FragmentGridForKind(EEnzzoMagicPropKind::Crate);
+	const FIntVector PillarGrid = AEnzzoMagicProp::FragmentGridForKind(EEnzzoMagicPropKind::Pillar);
+	TestEqual(TEXT("crate spawns 6 fragments (2x1x3)"), CrateGrid.X * CrateGrid.Y * CrateGrid.Z, 6);
+	TestEqual(TEXT("pillar spawns 4 fragments (1x1x4)"), PillarGrid.X * PillarGrid.Y * PillarGrid.Z, 4);
+
+	// FIFO cap enforces MAX_FRAGMENTS = 60, dropping oldest first
+	TArray<int32> Queue;
+	for (int32 i = 0; i < 75; ++i)
+	{
+		Queue.Add(i);
+	}
+	const int32 Dropped = UEnzzoMagicPropSubsystem::TrimFragmentQueue(Queue, FEnzzoMagicLabConfig::MaxFragments);
+	TestEqual(TEXT("dropped 15 oldest fragments"), Dropped, 15);
+	TestEqual(TEXT("queue capped at 60"), Queue.Num(), FEnzzoMagicLabConfig::MaxFragments);
+	TestEqual(TEXT("oldest surviving fragment is 15"), Queue[0], 15);
 	return true;
 }
 
