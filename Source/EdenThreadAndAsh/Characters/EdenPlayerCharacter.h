@@ -160,7 +160,9 @@ protected:
 	void PerformDodge();
 	void ResetDodge();
 	void CastAbilityX();
+	void ReleaseAbilityX();
 	void CastAbilityY();
+	void ReleaseAbilityY();
 	void TryFinisher();
 
 	void SpawnArrow(float DamageMultiplier, float SpeedMultiplier, float SpreadAngleDeg = 0.0f);

@@ -14,6 +14,7 @@ class UEdenQuestLineWidget;
 class UEdenZoneBannerWidget;
 class UEdenAbilityBarWidget;
 class UEdenControlsWidget;
+class UEdenMagicHudWidget;
 class UUserWidget;
 
 UCLASS()
@@ -88,6 +89,10 @@ public:
 	UFUNCTION(Exec) void EdenBindingsReset();
 	UFUNCTION(Exec) void EdenBindingsDump();
 	UFUNCTION(Exec) void EdenBarDebug();
+	UFUNCTION(Exec) void EdenMagicToggle();
+	UFUNCTION(Exec) void EdenMagicSpell(int32 SpellIndex);
+	UFUNCTION(Exec) void EdenMagicSpawnArena();
+	UFUNCTION(Exec) void EdenMagicResetArena();
 
 protected:
 	virtual void BeginPlay() override;
@@ -109,6 +114,7 @@ private:
 	UUserWidget* FindOpenMenu() const;
 	UPROPERTY(Transient) TObjectPtr<UEdenAbilityBarWidget> AbilityBar;
 	UPROPERTY(Transient) TObjectPtr<UEdenControlsWidget> ControlsWidget;
+	UPROPERTY(Transient) TObjectPtr<UEdenMagicHudWidget> MagicHudWidget;
 	TSoftClassPtr<UUserWidget> LegacyHudClass;
 	TSoftClassPtr<UUserWidget> LegacyMenuClass;
 	TArray<TWeakObjectPtr<UUserWidget>> InjectedMenus;

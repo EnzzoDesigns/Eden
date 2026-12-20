@@ -27,6 +27,9 @@
 #include "Input/EdenInputBindings.h"
 #include "UI/EdenAbilityBarWidget.h"
 #include "UI/EdenControlsWidget.h"
+#include "UI/EdenMagicHudWidget.h"
+#include "Magic/EnzzoMagicComponent.h"
+#include "Magic/EnzzoMagicPropSubsystem.h"
 
 namespace
 {
@@ -77,6 +80,8 @@ void AEdenHUD::BeginPlay()
 	QuestLineWidget = CreateEdenWidget<UEdenQuestLineWidget>(PC, QuestLineWidgetClass, 10);
 	LocationWidget = CreateEdenWidget<UEdenLocationWidget>(PC, LocationWidgetClass, 10);
 	ZoneBanner = CreateEdenWidget<UEdenZoneBannerWidget>(PC, ZoneBannerWidgetClass, 20);
+	MagicHudWidget = CreateWidget<UEdenMagicHudWidget>(PC, UEdenMagicHudWidget::StaticClass());
+	if (MagicHudWidget) { MagicHudWidget->AddToViewport(12); }
 	if (bUseRoundAbilityBar)
 	{
 		AbilityBar = CreateWidget<UEdenAbilityBarWidget>(PC, UEdenAbilityBarWidget::StaticClass());
@@ -430,4 +435,50 @@ void AEdenHUD::EdenBarDebug()
 	UE_LOG(LogTemp, Log, TEXT("EdenBarDebug: inViewport=%d vis=%d paints=%d slots=%d absPos=%s absSize=%s localSize=%s viewport=%s"),
 		AbilityBar->IsInViewport() ? 1 : 0, (int32)AbilityBar->GetVisibility(), AbilityBar->GetPaintCount(), AbilityBar->GetSlotCount(),
 		*Abs.ToString(), *AbsSz.ToString(), *FVector2D(G.GetLocalSize()).ToString(), *VP.ToString());
+}
+
+void AEdenHUD::EdenMagicToggle()
+{
+	if (APawn* Pawn = PlayerOwner ? PlayerOwner->GetPawn() : nullptr)
+	{
+		if (UEnzzoMagicComponent* Magic = Pawn->FindComponentByClass<UEnzzoMagicComponent>())
+		{
+			Magic->ToggleMagicStance();
+		}
+	}
+}
+
+void AEdenHUD::EdenMagicSpell(int32 SpellIndex)
+{
+	if (APawn* Pawn = PlayerOwner ? PlayerOwner->GetPawn() : nullptr)
+	{
+		if (UEnzzoMagicComponent* Magic = Pawn->FindComponentByClass<UEnzzoMagicComponent>())
+		{
+			const int32 Clamped = FMath::Clamp(SpellIndex, 0, static_cast<int32>(EEnzzoMagicLabSpell::Count) - 1);
+			Magic->SelectLabSpell(static_cast<EEnzzoMagicLabSpell>(Clamped));
+		}
+	}
+}
+
+void AEdenHUD::EdenMagicSpawnArena()
+{
+	UWorld* World = GetWorld();
+	APawn* Pawn = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
+	if (!World || !Pawn) { return; }
+	if (UEnzzoMagicPropSubsystem* Sub = World->GetSubsystem<UEnzzoMagicPropSubsystem>())
+	{
+		const FVector Origin = Pawn->GetActorLocation() + Pawn->GetActorForwardVector() * 450.0f;
+		Sub->SpawnTestArenaProps(Origin);
+	}
+}
+
+void AEdenHUD::EdenMagicResetArena()
+{
+	if (UWorld* World = GetWorld())
+	{
+		if (UEnzzoMagicPropSubsystem* Sub = World->GetSubsystem<UEnzzoMagicPropSubsystem>())
+		{
+			Sub->ResetTestArenaProps();
+		}
+	}
 }

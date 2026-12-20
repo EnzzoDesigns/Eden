@@ -537,6 +537,10 @@ void UEnzzoMagicComponent::ReleaseLabRune(EEnzzoRuneKey RuneKey)
 		return;
 	}
 	const FEnzzoRuneCombo* Completed = RuneRecognizer.Release(RuneKey, GetWorld()->GetTimeSeconds());
+	if (Grimoire)
+	{
+		Grimoire->SetRuneFeedback(RuneRecognizer.GetProgress(GetWorld()->GetTimeSeconds()), Completed ? Completed->Id : LastRecognizedComboId);
+	}
 	if (Completed)
 	{
 		LastRecognizedComboId = Completed->Id;

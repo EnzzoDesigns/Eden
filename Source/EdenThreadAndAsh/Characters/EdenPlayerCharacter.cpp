@@ -174,10 +174,14 @@ void AEdenPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		if (AbilityXAction)
 		{
 			EnhancedInputComponent->BindAction(AbilityXAction, ETriggerEvent::Started, this, &AEdenPlayerCharacter::CastAbilityX);
+			EnhancedInputComponent->BindAction(AbilityXAction, ETriggerEvent::Completed, this, &AEdenPlayerCharacter::ReleaseAbilityX);
+			EnhancedInputComponent->BindAction(AbilityXAction, ETriggerEvent::Canceled, this, &AEdenPlayerCharacter::ReleaseAbilityX);
 		}
 		if (AbilityYAction)
 		{
 			EnhancedInputComponent->BindAction(AbilityYAction, ETriggerEvent::Started, this, &AEdenPlayerCharacter::CastAbilityY);
+			EnhancedInputComponent->BindAction(AbilityYAction, ETriggerEvent::Completed, this, &AEdenPlayerCharacter::ReleaseAbilityY);
+			EnhancedInputComponent->BindAction(AbilityYAction, ETriggerEvent::Canceled, this, &AEdenPlayerCharacter::ReleaseAbilityY);
 		}
 		if (FinisherAction)
 		{
@@ -270,18 +274,11 @@ void AEdenPlayerCharacter::ResetDodge()
 	bIsDodging = false;
 }
 
-void AEdenPlayerCharacter::CastAbilityX() // Volley (Spread Shot) — or Charged Blast toggle in Magic Stance
+void AEdenPlayerCharacter::CastAbilityX() // Volley (Spread Shot) — or Hold Q Charged Blast in Magic Stance
 {
 	if (MagicComponent && MagicComponent->IsMagicStanceActive())
 	{
-		if (MagicComponent->IsChargingBlast())
-		{
-			MagicComponent->EndCharge();
-		}
-		else
-		{
-			MagicComponent->BeginCharge();
-		}
+		MagicComponent->BeginCharge();
 		return;
 	}
 	if (CurrentStamina < 30.0f) return;
@@ -292,24 +289,33 @@ void AEdenPlayerCharacter::CastAbilityX() // Volley (Spread Shot) — or Charged
 	SpawnArrow(0.8f, 1.0f, 12.0f);
 }
 
-void AEdenPlayerCharacter::CastAbilityY() // Heavy Piercing Shot — or Gravity Telekinesis toggle in Magic Stance
+void AEdenPlayerCharacter::ReleaseAbilityX()
 {
 	if (MagicComponent && MagicComponent->IsMagicStanceActive())
 	{
-		if (MagicComponent->IsHoldingProp())
-		{
-			MagicComponent->EndGravity();
-		}
-		else
-		{
-			MagicComponent->BeginGravity();
-		}
+		MagicComponent->EndCharge();
+	}
+}
+
+void AEdenPlayerCharacter::CastAbilityY() // Heavy Piercing Shot — or Hold E Gravity Telekinesis in Magic Stance
+{
+	if (MagicComponent && MagicComponent->IsMagicStanceActive())
+	{
+		MagicComponent->BeginGravity();
 		return;
 	}
 	if (CurrentStamina < 40.0f) return;
 	CurrentStamina -= 40.0f;
 
 	SpawnArrow(2.5f, 1.5f, 0.0f);
+}
+
+void AEdenPlayerCharacter::ReleaseAbilityY()
+{
+	if (MagicComponent && MagicComponent->IsMagicStanceActive())
+	{
+		MagicComponent->EndGravity();
+	}
 }
 
 void AEdenPlayerCharacter::TryFinisher()
