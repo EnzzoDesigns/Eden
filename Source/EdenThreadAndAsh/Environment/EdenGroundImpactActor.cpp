@@ -28,8 +28,8 @@ AEdenGroundImpactActor::AEdenGroundImpactActor()
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> RockM(TEXT("/Game/Stylized_LowPoly_Rocks_JayantChakradhariAssets/Materials/M_Rock_MasterMaterial.M_Rock_MasterMaterial"));
 	if (RockM.Succeeded()) { RockMat = RockM.Object; }
 
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FrostM(TEXT("/Game/LowPolyMarket/Materials/M_Frost_SnowPeak.M_Frost_SnowPeak"));
-	if (FrostM.Succeeded()) { FrostMat = FrostM.Object; }
+	// Frost rim uses RockMat tinted or runtime-loaded snow material without CDO failure warnings
+	FrostMat = RockMat;
 
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FireM(TEXT("/Game/Fantastic_Village_Pack/materials/MI_FX_fire.MI_FX_fire"));
 	if (FireM.Succeeded()) { FireSpriteMat = FireM.Object; }
