@@ -262,6 +262,7 @@ private:
 
 	TWeakObjectPtr<UPrimitiveComponent> HeldPrimitive;
 	TWeakObjectPtr<UPrimitiveComponent> CandidatePrimitive;
+	TWeakObjectPtr<class AEdenMagicVfxActor> ActiveExplosionChargeVfx;
 
 	// Rune recognizer & cast FSM (smallmagic/combo.js)
 	FEnzzoRuneRecognizer RuneRecognizer;

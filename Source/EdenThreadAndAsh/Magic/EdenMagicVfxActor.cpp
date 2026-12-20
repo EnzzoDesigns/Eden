@@ -469,4 +469,9 @@ void AEdenMagicVfxActor::Tick(float DeltaTime)
 			P.Comp->SetWorldRotation(FRotationMatrix::MakeFromZ(ToCam).Rotator());
 		}
 	}
+
+	if (Age >= Duration)
+	{
+		Destroy();
+	}
 }

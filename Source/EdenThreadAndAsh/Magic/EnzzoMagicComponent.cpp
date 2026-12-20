@@ -412,9 +412,14 @@ void UEnzzoMagicComponent::CancelActiveCast()
 	EndFrost();
 	if (ActiveExplosionSigilVfx)
 	{
-		ActiveExplosionSigilVfx->Deactivate();
+		ActiveExplosionSigilVfx->DeactivateImmediate();
 		ActiveExplosionSigilVfx->DestroyComponent();
 		ActiveExplosionSigilVfx = nullptr;
+	}
+	if (AEdenMagicVfxActor* ChargeFx = ActiveExplosionChargeVfx.Get())
+	{
+		ChargeFx->Destroy();
+		ActiveExplosionChargeVfx.Reset();
 	}
 	if (ExplosionSigilMesh)
 	{
@@ -1452,7 +1457,11 @@ void UEnzzoMagicComponent::BeginExplosionCharge()
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, RuneVfx, ExplosionTargetPoint + FVector(0.f, 0.f, 55.f), FRotator::ZeroRotator, FVector(2.5f));
 	}
 	// Spawn Small Magic blast.js 6-tier stacked glowing sky circles right as charge begins
-	AEdenMagicVfxActor::SpawnEffect(World, EEdenVfxPreset::ExplosionCharge, ExplosionTargetPoint, FVector::UpVector, FEnzzoMagicLabConfig::ExplosionParams().RadiusCm());
+	if (AEdenMagicVfxActor* OldCharge = ActiveExplosionChargeVfx.Get())
+	{
+		OldCharge->Destroy();
+	}
+	ActiveExplosionChargeVfx = AEdenMagicVfxActor::SpawnEffect(World, EEdenVfxPreset::ExplosionCharge, ExplosionTargetPoint, FVector::UpVector, FEnzzoMagicLabConfig::ExplosionParams().RadiusCm());
 	UpdateTickState();
 }
 
@@ -1484,9 +1493,14 @@ void UEnzzoMagicComponent::EndExplosionCharge()
 	ChargeSeconds = 0.0f;
 	if (ActiveExplosionSigilVfx)
 	{
-		ActiveExplosionSigilVfx->Deactivate();
+		ActiveExplosionSigilVfx->DeactivateImmediate();
 		ActiveExplosionSigilVfx->DestroyComponent();
 		ActiveExplosionSigilVfx = nullptr;
+	}
+	if (AEdenMagicVfxActor* ChargeFx = ActiveExplosionChargeVfx.Get())
+	{
+		ChargeFx->Destroy();
+		ActiveExplosionChargeVfx.Reset();
 	}
 	if (ExplosionSigilMesh)
 	{
@@ -1507,9 +1521,14 @@ void UEnzzoMagicComponent::DetonateExplosion()
 
 	if (ActiveExplosionSigilVfx)
 	{
-		ActiveExplosionSigilVfx->Deactivate();
+		ActiveExplosionSigilVfx->DeactivateImmediate();
 		ActiveExplosionSigilVfx->DestroyComponent();
 		ActiveExplosionSigilVfx = nullptr;
+	}
+	if (AEdenMagicVfxActor* ChargeFx = ActiveExplosionChargeVfx.Get())
+	{
+		ChargeFx->Destroy();
+		ActiveExplosionChargeVfx.Reset();
 	}
 	if (ExplosionSigilMesh)
 	{

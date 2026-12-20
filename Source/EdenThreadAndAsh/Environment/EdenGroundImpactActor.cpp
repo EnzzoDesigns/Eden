@@ -53,23 +53,10 @@ void AEdenGroundImpactActor::ConfigureImpact(
 	ResetPolicy = InResetPolicy;
 	const float Radius = FMath::Clamp(InRadiusCm, 60.0f, 900.0f);
 
-	// 1. Surface mark (scorch / frost / arcane impact) aligned to ground normal
-	if (PlaneMesh)
+	// 1. Subtle ground surface mark (never leaves a permanent glowing magic circle in the world)
+	if (PlaneMesh && Kind == EEdenGroundImpactKind::FrostPatch)
 	{
-		FLinearColor Tint(0.06f, 0.04f, 0.03f, 0.85f);
-		if (Kind == EEdenGroundImpactKind::FrostPatch)
-		{
-			Tint = FLinearColor(1.4f, 3.8f, 6.2f, 0.88f);
-		}
-		else if (Kind == EEdenGroundImpactKind::LightningBurn)
-		{
-			Tint = FLinearColor(0.25f, 0.35f, 0.75f, 0.85f);
-		}
-		else if (Kind == EEdenGroundImpactKind::ExplosionCrater || Kind == EEdenGroundImpactKind::FireScorch)
-		{
-			Tint = FLinearColor(0.18f, 0.06f, 0.02f, 0.90f);
-		}
-
+		const FLinearColor Tint(0.85f, 2.2f, 3.8f, 0.55f);
 		if (UMaterialInstanceDynamic* MarkMat = AEdenMagicVfxActor::CreateRunicCircleMaterial(this, TEXT("T_SmallMagic_RunicCircle.png"), Tint))
 		{
 			UStaticMeshComponent* Mark = NewObject<UStaticMeshComponent>(this);
@@ -79,7 +66,7 @@ void AEdenGroundImpactActor::ConfigureImpact(
 			Mark->SetCastShadow(false);
 			Mark->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 			Mark->SetRelativeLocation(FVector(0.0f, 0.0f, 4.0f));
-			const float PlaneScale = Radius / 55.0f;
+			const float PlaneScale = Radius / 65.0f;
 			Mark->SetRelativeScale3D(FVector(PlaneScale, PlaneScale, 1.0f));
 			Mark->RegisterComponent();
 		}
@@ -127,9 +114,10 @@ void AEdenGroundImpactActor::ConfigureImpact(
 		}
 	}
 
-	// 4. Lifetime governed by reset policy
-	if (ResetPolicy == EEdenDestructionResetPolicy::ResetAfterTimer && InLifetimeSec > 0.0f)
+	// 4. Always clean up ground impacts cleanly so magic circles/scorch marks never linger forever
+	if (ResetPolicy != EEdenDestructionResetPolicy::PermanentSave && ResetPolicy != EEdenDestructionResetPolicy::QuestControlled)
 	{
-		SetLifeSpan(InLifetimeSec);
+		const float CleanLife = (InLifetimeSec > 0.0f) ? FMath::Min(InLifetimeSec, 18.0f) : 14.0f;
+		SetLifeSpan(CleanLife);
 	}
 }
