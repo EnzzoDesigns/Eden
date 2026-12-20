@@ -368,7 +368,7 @@ void UEnzzoMagicComponent::BeginCast()
 	}
 	switch (SelectedLabSpell)
 	{
-	case EEnzzoMagicLabSpell::Firebolt:     FireFirebolt(); break;
+	case EEnzzoMagicLabSpell::Firebolt:     BeginFireboltHold(); break;
 	case EEnzzoMagicLabSpell::Gravity:      BeginGravity(); break;
 	case EEnzzoMagicLabSpell::ChargedBlast: BeginCharge(); break;
 	case EEnzzoMagicLabSpell::Singularity:  BeginSingularity(); break;
@@ -381,6 +381,10 @@ void UEnzzoMagicComponent::BeginCast()
 
 void UEnzzoMagicComponent::ReleaseCast()
 {
+	if (bHoldingFirebolt || bChannelingFireboltBurst)
+	{
+		EndFireboltHold();
+	}
 	if (bSeeking || HeldPrimitive.IsValid())
 	{
 		EndGravity();
@@ -422,6 +426,11 @@ void UEnzzoMagicComponent::CancelActiveCast()
 	bCharging = false;
 	bChargingExplosion = false;
 	bChannelingWind = false;
+	bHoldingFirebolt = false;
+	bChannelingFireboltBurst = false;
+	FireboltHoldTimer = 0.0f;
+	FireboltBurstTimer = 0.0f;
+	ChannelHoldSeconds = 0.0f;
 	WindPulseTimer = 0.0f;
 	ChargeSeconds = 0.0f;
 	ReleaseHeldPrimitive(false);
@@ -460,7 +469,33 @@ void UEnzzoMagicComponent::CancelActiveCast()
 
 bool UEnzzoMagicComponent::IsChannelingSpell() const
 {
-	return bCharging || bChargingExplosion || bPouringFrost || bChannelingWind || bSeeking || HeldPrimitive.IsValid() || ActiveSingularity.IsValid();
+	return bCharging || bChargingExplosion || bPouringFrost || bChannelingWind || bChannelingFireboltBurst || bSeeking || HeldPrimitive.IsValid() || ActiveSingularity.IsValid();
+}
+
+float UEnzzoMagicComponent::GetHoldPowerMultiplier(bool& bOutPerfectWindow) const
+{
+	bOutPerfectWindow = false;
+	if (bChannelingFireboltBurst || bHoldingFirebolt)
+	{
+		return FireboltBurstDamageScale;
+	}
+	const float T = ChannelHoldSeconds;
+	if (T <= 0.05f)
+	{
+		return 1.0f;
+	}
+	if (T >= PerfectTimingStartSec && T <= PerfectTimingEndSec)
+	{
+		bOutPerfectWindow = true;
+		return PerfectTimingMultiplier;
+	}
+	if (T < PerfectTimingStartSec)
+	{
+		const float Alpha = FMath::Clamp(T / FMath::Max(0.1f, PerfectTimingStartSec), 0.0f, 1.0f);
+		return FMath::Lerp(1.0f, 1.45f, Alpha);
+	}
+	// Held past sweet spot: still strong sustained power (1.40x), rewarding timed releases with 1.85x peak
+	return 1.40f;
 }
 
 bool UEnzzoMagicComponent::ConsumeMP(float Amount)
@@ -474,18 +509,28 @@ bool UEnzzoMagicComponent::ConsumeMP(float Amount)
 
 float UEnzzoMagicComponent::GetActiveChannelMPDrainPerSec() const
 {
-	if (bChargingExplosion)      { return 18.0f; }
+	if (bChannelingFireboltBurst)    { return 0.0f; } // Burst shots consume FireboltBurstMPCost per bolt
+	if (bChargingExplosion)          { return 18.0f; }
 	if (ActiveSingularity.IsValid()) { return 16.0f; }
-	if (bPouringFrost)           { return 14.0f; }
-	if (bChannelingWind)         { return 14.0f; }
-	if (bCharging)               { return 12.0f; }
+	if (bPouringFrost)               { return 14.0f; }
+	if (bChannelingWind)             { return 14.0f; }
+	if (bCharging)                   { return 12.0f; }
 	if (bSeeking || HeldPrimitive.IsValid()) { return 8.0f; }
 	return 0.0f;
 }
 
 FLinearColor UEnzzoMagicComponent::GetChannelCircleColor() const
 {
-	if (FireboltHandCircleTimer > 0.0f && !IsChannelingSpell()) { return FLinearColor(9.2f, 3.8f, 0.55f, 1.0f); } // Blazing Doctor Strange golden-orange
+	if (bChannelingFireboltBurst || (FireboltHandCircleTimer > 0.0f && !IsChannelingSpell()))
+	{
+		return FLinearColor(9.2f, 3.8f, 0.55f, 1.0f); // Blazing Doctor Strange golden-orange
+	}
+	bool bPerfect = false;
+	GetHoldPowerMultiplier(bPerfect);
+	if (bPerfect && IsChannelingSpell())
+	{
+		return FLinearColor(12.0f, 9.2f, 2.8f, 1.0f); // Radiant Perfect-Timing golden-white surge!
+	}
 	if (ActiveSingularity.IsValid()) { return FLinearColor(5.8f, 1.5f, 9.8f, 1.0f); } // Deep violet
 	if (bPouringFrost)               { return FLinearColor(1.4f, 5.5f, 9.2f, 1.0f); } // Icy cyan
 	if (bChannelingWind)             { return FLinearColor(2.2f, 7.2f, 4.8f, 1.0f); } // Emerald-white
@@ -613,12 +658,67 @@ bool UEnzzoMagicComponent::FireFirebolt()
 
 	ConsumeMP(FireboltMPCost);
 
+	if (!FireboltMontage) { /* fallback handled by constructor */ }
 	Cooldowns[0] = FEnzzoMagicLabConfig::FireboltCooldown;
 	KickTimer = 0.25f;
-	FireboltHandCircleTimer = 0.42f;
+	FireboltHandCircleTimer = 0.78f;
 	EnsureVisualHelpers();
-	PlayMagicMontage(FireboltMontage, 1.25f);
+	PlayMagicMontage(FireboltMontage, 1.0f);
 	SetState(EEnzzoCastState::Release);
+	UpdateTickState();
+	return true;
+}
+
+void UEnzzoMagicComponent::BeginFireboltHold()
+{
+	bHoldingFirebolt = true;
+	bChannelingFireboltBurst = false;
+	FireboltHoldTimer = 0.0f;
+	FireboltBurstTimer = 0.0f;
+	// Tap immediately fires full-strength single Firebolt; holding past FireboltBurstDelaySec transitions into rapid weaker burst shots!
+	FireFirebolt();
+	UpdateTickState();
+}
+
+void UEnzzoMagicComponent::EndFireboltHold()
+{
+	const bool bWasBursting = bChannelingFireboltBurst;
+	bHoldingFirebolt = false;
+	bChannelingFireboltBurst = false;
+	FireboltHoldTimer = 0.0f;
+	FireboltBurstTimer = 0.0f;
+	if (bWasBursting)
+	{
+		StopChannelMontage();
+		SetState(EEnzzoCastState::Idle);
+	}
+	UpdateTickState();
+}
+
+bool UEnzzoMagicComponent::FireFireboltBurstShot()
+{
+	if (bCharging || CurrentMP < FireboltBurstMPCost)
+	{
+		return false;
+	}
+
+	UpdateAim();
+	FEnzzoBlastParams Params = FEnzzoMagicLabConfig::FireboltParams();
+	Params.Damage *= FireboltBurstDamageScale;
+	Params.Impulse *= 0.65f;
+	Params.RadiusM *= 0.78f;
+	Params.SpeedMps *= 1.12f;
+
+	if (!LaunchLabProjectile(EEnzzoMagicLabSpell::Firebolt, Params, FEnzzoMagicLabConfig::FireboltLifeSec * 0.85f))
+	{
+		return false;
+	}
+
+	ConsumeMP(FireboltBurstMPCost);
+	KickTimer = 0.14f;
+	FireboltHandCircleTimer = 0.35f;
+	EnsureVisualHelpers();
+	SetState(EEnzzoCastState::Casting);
 	UpdateTickState();
 	return true;
 }
@@ -651,7 +751,11 @@ void UEnzzoMagicComponent::EndGravity()
 	}
 
 	UpdateAim();
-	ReleaseHeldPrimitive(true);
+	bool bPerfect = false;
+	const float PowerMult = GetHoldPowerMultiplier(bPerfect);
+	if (bPerfect) { PerfectReleaseFlashTimer = 1.0f; }
+	ChannelHoldSeconds = 0.0f;
+	ReleaseHeldPrimitive(true, PowerMult);
 
 	if (AEdenPlayerCharacter* Player = Cast<AEdenPlayerCharacter>(GetOwner()))
 	{
@@ -705,7 +809,14 @@ void UEnzzoMagicComponent::EndCharge()
 	}
 
 	UpdateAim();
-	const FEnzzoBlastParams Params = FEnzzoMagicRules::ComputeBlastParams(Level);
+	bool bPerfect = false;
+	const float PowerMult = GetHoldPowerMultiplier(bPerfect);
+	if (bPerfect) { PerfectReleaseFlashTimer = 1.0f; }
+	ChannelHoldSeconds = 0.0f;
+	FEnzzoBlastParams Params = FEnzzoMagicRules::ComputeBlastParams(Level);
+	Params.Damage *= PowerMult;
+	Params.Impulse *= PowerMult;
+	Params.RadiusM *= FMath::Lerp(1.0f, 1.28f, FMath::Clamp((PowerMult - 1.0f) / 0.85f, 0.0f, 1.0f));
 	if (LaunchLabProjectile(EEnzzoMagicLabSpell::ChargedBlast, Params, FEnzzoMagicLabConfig::BlastLifeSec))
 	{
 		if (Player && ChargedBlastStaminaCost > 0.0f)
@@ -803,7 +914,7 @@ void UEnzzoMagicComponent::UpdateTickState()
 	{
 		if (Cooldowns[i] > 0.0f) { bHasCooldown = true; break; }
 	}
-	const bool bActive = bMagicStanceActive || IsChannelingSpell() || bHasCooldown || KickTimer > 0.0f || FireboltHandCircleTimer > 0.0f || CurrentMP < MaxMP;
+	const bool bActive = bMagicStanceActive || IsChannelingSpell() || bHoldingFirebolt || bHasCooldown || KickTimer > 0.0f || FireboltHandCircleTimer > 0.0f || PerfectReleaseFlashTimer > 0.0f || CurrentMP < MaxMP;
 	SetComponentTickEnabled(bActive);
 }
 
@@ -815,6 +926,42 @@ void UEnzzoMagicComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	if (FireboltHandCircleTimer > 0.0f)
 	{
 		FireboltHandCircleTimer = FMath::Max(0.0f, FireboltHandCircleTimer - DeltaTime);
+	}
+	if (PerfectReleaseFlashTimer > 0.0f)
+	{
+		PerfectReleaseFlashTimer = FMath::Max(0.0f, PerfectReleaseFlashTimer - DeltaTime);
+	}
+	// Firebolt Hold -> Rapid Weaker Burst Shots (opposite of other spells)
+	if (bHoldingFirebolt)
+	{
+		FireboltHoldTimer += DeltaTime;
+		if (FireboltHoldTimer >= FireboltBurstDelaySec)
+		{
+			if (!bChannelingFireboltBurst)
+			{
+				bChannelingFireboltBurst = true;
+				FireboltBurstTimer = FireboltBurstIntervalSec; // Fire first burst bolt immediately upon entering burst mode
+			}
+			FireboltBurstTimer += DeltaTime;
+			if (FireboltBurstTimer >= FireboltBurstIntervalSec)
+			{
+				FireboltBurstTimer = 0.0f;
+				if (!FireFireboltBurstShot())
+				{
+					// Out of MP: burst stops cleanly
+					EndFireboltHold();
+				}
+			}
+		}
+	}
+	// Non-Firebolt spells accumulate ChannelHoldSeconds for progressive amplification & Perfect-Timing Sweet Spot
+	if (IsChannelingSpell() && !bChannelingFireboltBurst)
+	{
+		ChannelHoldSeconds += DeltaTime;
+	}
+	else if (!bCharging && !bChargingExplosion)
+	{
+		ChannelHoldSeconds = 0.0f;
 	}
 	UpdateMP(DeltaTime);
 	for (int32 i = 0; i < FEnzzoMagicLabConfig::NumSpells; ++i)
@@ -1149,7 +1296,7 @@ void UEnzzoMagicComponent::GrabPrimitive(UPrimitiveComponent* Prim)
 	}
 }
 
-void UEnzzoMagicComponent::ReleaseHeldPrimitive(bool bThrow)
+void UEnzzoMagicComponent::ReleaseHeldPrimitive(bool bThrow, float PowerMultiplier)
 {
 	UPrimitiveComponent* Held = HeldPrimitive.Get();
 	HeldPrimitive.Reset();
@@ -1171,8 +1318,9 @@ void UEnzzoMagicComponent::ReleaseHeldPrimitive(bool bThrow)
 		}
 		Dir.Normalize();
 
-		const float ThrowSpeedCm = FEnzzoMagicLabConfig::GravityThrowSpeedMps * FEnzzoMagicLabConfig::MetersToCm;
-		const float UpBiasCm = FEnzzoMagicLabConfig::GravityThrowUpwardBiasMps * FEnzzoMagicLabConfig::MetersToCm;
+		const float Mult = FMath::Clamp(PowerMultiplier, 0.5f, 2.5f);
+		const float ThrowSpeedCm = FEnzzoMagicLabConfig::GravityThrowSpeedMps * FEnzzoMagicLabConfig::MetersToCm * Mult;
+		const float UpBiasCm = FEnzzoMagicLabConfig::GravityThrowUpwardBiasMps * FEnzzoMagicLabConfig::MetersToCm * FMath::Sqrt(Mult);
 		FVector ThrowVel = Dir * ThrowSpeedCm;
 		ThrowVel.Z += UpBiasCm;
 		Held->SetPhysicsLinearVelocity(ThrowVel, false);
@@ -1340,7 +1488,11 @@ void UEnzzoMagicComponent::EndSingularity()
 	{
 		return;
 	}
-	ActiveSingularity->ReleaseAndFling();
+	bool bPerfect = false;
+	const float PowerMult = GetHoldPowerMultiplier(bPerfect);
+	if (bPerfect) { PerfectReleaseFlashTimer = 1.0f; }
+	ChannelHoldSeconds = 0.0f;
+	ActiveSingularity->ReleaseAndFling(PowerMult);
 	ActiveSingularity.Reset();
 
 	Cooldowns[static_cast<int32>(EEnzzoMagicLabSpell::Singularity)] = FEnzzoMagicLabConfig::SingularityCooldown;
@@ -1410,19 +1562,22 @@ bool UEnzzoMagicComponent::CastWind()
 			continue;
 		}
 
+		bool bWindPerfect = false;
+		const float WindMult = GetHoldPowerMultiplier(bWindPerfect);
+
 		FVector PushDir = AimDir;
 		PushDir.Z += 0.22f;
 		PushDir.Normalize();
 
 		if (ACharacter* Enemy = Cast<ACharacter>(HitActor))
 		{
-			const float LaunchCm = FEnzzoMagicLabConfig::WindEnemyLaunchMps * FEnzzoMagicLabConfig::MetersToCm * Strength;
+			const float LaunchCm = FEnzzoMagicLabConfig::WindEnemyLaunchMps * FEnzzoMagicLabConfig::MetersToCm * Strength * WindMult;
 			Enemy->LaunchCharacter(PushDir * LaunchCm, true, false);
 		}
 		else if (UPrimitiveComponent* Prim = H.GetComponent(); Prim && Prim->IsSimulatingPhysics())
 		{
 			Prim->WakeRigidBody();
-			const float ImpulseCm = FEnzzoMagicLabConfig::WindImpulse * Strength * 100.0f * 18.0f;
+			const float ImpulseCm = FEnzzoMagicLabConfig::WindImpulse * Strength * WindMult * 100.0f * 18.0f;
 			Prim->AddImpulse(PushDir * ImpulseCm, NAME_None, false);
 		}
 
@@ -1430,7 +1585,7 @@ bool UEnzzoMagicComponent::CastWind()
 		{
 			FEdenEnvDamageEvent WindEv;
 			WindEv.Channel = EEdenDamageChannel::Wind;
-			WindEv.RawAmount = 0.4f * Strength;
+			WindEv.RawAmount = 0.4f * Strength * WindMult;
 			WindEv.Origin = Origin;
 			WindEv.Direction = PushDir;
 			EnvDest->ApplyEnvironmentalDamage(WindEv);
@@ -1580,13 +1735,15 @@ void UEnzzoMagicComponent::FrostStreamTick()
 			HitActor->AddInstanceComponent(Status);
 			Status->RegisterComponent();
 		}
+		bool bFrostPerfect = false;
+		const float FrostMult = GetHoldPowerMultiplier(bFrostPerfect);
 		if (Status)
 		{
 			const bool bWasFrozen = Status->IsFrozen();
 			Status->ApplyFrostChill(
-				FEnzzoMagicLabConfig::FrostChillPerTick,
+				FEnzzoMagicLabConfig::FrostChillPerTick * FrostMult,
 				FEnzzoMagicLabConfig::FrostSlowScale,
-				FEnzzoMagicLabConfig::FrostFreezeDurationSec,
+				FEnzzoMagicLabConfig::FrostFreezeDurationSec * FMath::Sqrt(FrostMult),
 				H.GetComponent());
 
 			if (!bWasFrozen && Status->IsFrozen() && FrostImpact)
@@ -1600,7 +1757,7 @@ void UEnzzoMagicComponent::FrostStreamTick()
 		{
 			FEdenEnvDamageEvent FrostEv;
 			FrostEv.Channel = EEdenDamageChannel::Frost;
-			FrostEv.RawAmount = 0.15f;
+			FrostEv.RawAmount = 0.15f * FrostMult;
 			FrostEv.Origin = Origin;
 			FrostEv.Direction = AimDir;
 			EnvDest->ApplyEnvironmentalDamage(FrostEv);
@@ -1754,7 +1911,15 @@ void UEnzzoMagicComponent::DetonateExplosion()
 		}
 	}
 
-	const FEnzzoBlastParams Params = FEnzzoMagicLabConfig::ExplosionParams();
+	bool bPerfect = false;
+	const float PowerMult = GetHoldPowerMultiplier(bPerfect);
+	if (bPerfect) { PerfectReleaseFlashTimer = 1.0f; }
+	ChannelHoldSeconds = 0.0f;
+
+	FEnzzoBlastParams Params = FEnzzoMagicLabConfig::ExplosionParams();
+	Params.Damage *= PowerMult;
+	Params.Impulse *= PowerMult;
+	Params.RadiusM *= FMath::Lerp(1.0f, 1.25f, FMath::Clamp((PowerMult - 1.0f) / 0.85f, 0.0f, 1.0f));
 	const float RadiusCm = Params.RadiusCm();
 	const FVector Center = ExplosionTargetPoint;
 
@@ -2025,7 +2190,11 @@ void UEnzzoMagicComponent::UpdateVisualHelpers(float DeltaTime)
 	// - All other channeled spells (Wind, Frost, Gravity, ChargedBlast, Singularity): BOTH palms project counter-rotating circles while held!
 	const bool bNonExplosionChannel = IsChannelingSpell() && !bChargingExplosion;
 	const bool bShowRightHand = bNonExplosionChannel || (FireboltHandCircleTimer > 0.0f);
-	const bool bShowLeftHand  = bNonExplosionChannel;
+	const bool bShowLeftHand  = bNonExplosionChannel && !bChannelingFireboltBurst;
+
+	bool bInPerfect = false;
+	GetHoldPowerMultiplier(bInPerfect);
+	const float PerfectScaleBoost = (bInPerfect && bNonExplosionChannel && !bChannelingFireboltBurst) ? 1.26f : 1.0f;
 
 	auto UpdatePalmPair = [&](UStaticMeshComponent* Front, UStaticMeshComponent* Back, bool bVisible, bool bRightHand, float SpinDir)
 	{
@@ -2036,8 +2205,8 @@ void UEnzzoMagicComponent::UpdateVisualHelpers(float DeltaTime)
 
 		const FVector PalmPos = ResolveHandWorldPos(bRightHand);
 		const FRotator FacingRot = FRotationMatrix::MakeFromZ(AimDir).Rotator();
-		const float SpinDeg = VisualTime * 125.0f * SpinDir;
-		const float Scale = 0.78f + FMath::Sin(VisualTime * 8.0f) * 0.05f;
+		const float SpinDeg = VisualTime * (bInPerfect ? 210.0f : 125.0f) * SpinDir;
+		const float Scale = (0.78f + FMath::Sin(VisualTime * 8.0f) * 0.05f) * PerfectScaleBoost;
 
 		FQuat FrontQ = FacingRot.Quaternion() * FQuat(FVector::UpVector, FMath::DegreesToRadians(SpinDeg));
 		FQuat BackQ  = FrontQ * FQuat(FVector::ForwardVector, PI);
@@ -2125,5 +2294,13 @@ FEnzzoMagicHudState UEnzzoMagicComponent::GetMagicHudState() const
 	Out.CurrentMP = CurrentMP;
 	Out.MaxMP = MaxMP;
 	Out.bIsChanneling = IsChannelingSpell();
+	Out.bFireboltBursting = bChannelingFireboltBurst;
+	bool bPerfectNow = false;
+	Out.ChannelPowerMultiplier = GetHoldPowerMultiplier(bPerfectNow);
+	Out.bInPerfectWindow = bPerfectNow && IsChannelingSpell() && !bChannelingFireboltBurst;
+	Out.bPerfectReleaseFlash = PerfectReleaseFlashTimer > 0.0f;
+	Out.ResonanceProgress = (!bChannelingFireboltBurst && IsChannelingSpell())
+		? FMath::Clamp(ChannelHoldSeconds / FMath::Max(0.1f, PerfectTimingEndSec), 0.0f, 1.0f)
+		: 0.0f;
 	return Out;
 }

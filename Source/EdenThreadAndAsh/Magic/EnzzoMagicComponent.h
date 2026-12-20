@@ -168,6 +168,29 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|MP", meta = (ClampMin = "0.0"))
 	float FireboltMPCost = 10.0f;
 
+	/** Rapid-burst Firebolt settings when holding cast (weaker than single shot, cheaper MP per bolt). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|FireboltBurst", meta = (ClampMin = "0.0"))
+	float FireboltBurstMPCost = 5.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|FireboltBurst", meta = (ClampMin = "0.05"))
+	float FireboltBurstDelaySec = 0.28f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|FireboltBurst", meta = (ClampMin = "0.08"))
+	float FireboltBurstIntervalSec = 0.22f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|FireboltBurst", meta = (ClampMin = "0.1", ClampMax = "1.0"))
+	float FireboltBurstDamageScale = 0.62f;
+
+	/** Hold-to-amplify & Perfect-Timing sweet spot for all non-Firebolt spells (opposite of Firebolt burst). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Timing", meta = (ClampMin = "0.2"))
+	float PerfectTimingStartSec = 1.45f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Timing", meta = (ClampMin = "0.4"))
+	float PerfectTimingEndSec = 2.15f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Timing", meta = (ClampMin = "1.0"))
+	float PerfectTimingMultiplier = 1.85f;
+
 	/** Incremented by destructible props (Phase 2) for HUD counters. */
 	void NotifyPropBroken() { ++BrokenPropCount; }
 	void NotifyDummyDamage(int32 Points) { DummyDamageTotal += FMath::Max(0, Points); }
@@ -235,8 +258,12 @@ private:
 	FVector GetPrimitiveHalfExtentsCm(const UPrimitiveComponent* Prim) const;
 	FString GetPrimitiveLabel(const UPrimitiveComponent* Prim) const;
 	void GrabPrimitive(UPrimitiveComponent* Prim);
-	void ReleaseHeldPrimitive(bool bThrow);
+	void ReleaseHeldPrimitive(bool bThrow, float PowerMultiplier = 1.0f);
 	void TickTelekinesis(float DeltaTime);
+	void BeginFireboltHold();
+	void EndFireboltHold();
+	bool FireFireboltBurstShot();
+	float GetHoldPowerMultiplier(bool& bOutPerfectWindow) const;
 
 	bool LaunchLabProjectile(EEnzzoMagicLabSpell Kind, const FEnzzoBlastParams& Params, float LifeSec);
 	void FrostStreamTick();
@@ -295,7 +322,13 @@ private:
 	bool bChargingExplosion = false;
 	bool bPouringFrost = false;
 	bool bChannelingWind = false;
+	bool bHoldingFirebolt = false;
+	bool bChannelingFireboltBurst = false;
 	float ChargeSeconds = 0.0f;
+	float ChannelHoldSeconds = 0.0f;
+	float FireboltHoldTimer = 0.0f;
+	float FireboltBurstTimer = 0.0f;
+	float PerfectReleaseFlashTimer = 0.0f;
 	float MPRegenCooldown = 0.0f;
 	float WindPulseTimer = 0.0f;
 	float FireboltHandCircleTimer = 0.0f;

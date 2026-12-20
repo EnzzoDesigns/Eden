@@ -125,6 +125,21 @@ struct EDENTHREADANDASH_API FEnzzoMagicHudState
 
 	UPROPERTY(BlueprintReadOnly, Category = "MagicLab|MP")
 	bool bIsChanneling = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MagicLab|Timing")
+	bool bFireboltBursting = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MagicLab|Timing")
+	bool bInPerfectWindow = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MagicLab|Timing")
+	bool bPerfectReleaseFlash = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MagicLab|Timing")
+	float ChannelPowerMultiplier = 1.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "MagicLab|Timing")
+	float ResonanceProgress = 0.0f;
 };
 
 UINTERFACE(MinimalAPI, Blueprintable)

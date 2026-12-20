@@ -29,7 +29,7 @@ public:
 
 	/** Releases accumulated vortex energy, flinging all captured/nearby objects and enemies outward, then destroys self. */
 	UFUNCTION(BlueprintCallable, Category = "MagicLab|Singularity")
-	void ReleaseAndFling();
+	void ReleaseAndFling(float PowerMultiplier = 1.0f);
 
 protected:
 	virtual void BeginPlay() override;

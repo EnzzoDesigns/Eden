@@ -337,13 +337,14 @@ void AEnzzoGravityField::HandleAutoRelease()
 	ReleaseAndFling();
 }
 
-void AEnzzoGravityField::ReleaseAndFling()
+void AEnzzoGravityField::ReleaseAndFling(float PowerMultiplier)
 {
 	if (bReleased)
 	{
 		return;
 	}
 	bReleased = true;
+	const float Mult = FMath::Clamp(PowerMultiplier, 0.5f, 2.5f);
 
 	UWorld* World = GetWorld();
 	if (World)
@@ -361,7 +362,8 @@ void AEnzzoGravityField::ReleaseAndFling()
 		ObjParams.AddObjectTypesToQuery(ECC_PhysicsBody);
 		ObjParams.AddObjectTypesToQuery(ECC_Pawn);
 
-		World->OverlapMultiByObjectType(Hits, GetActorLocation(), FQuat::Identity, ObjParams, FCollisionShape::MakeSphere(Radius * 1.15f), Query);
+		const float EffectiveRadius = Radius * FMath::Lerp(1.15f, 1.38f, FMath::Clamp((Mult - 1.0f) / 0.85f, 0.0f, 1.0f));
+		World->OverlapMultiByObjectType(Hits, GetActorLocation(), FQuat::Identity, ObjParams, FCollisionShape::MakeSphere(EffectiveRadius), Query);
 
 		const FVector Center = GetActorLocation();
 		TSet<AActor*> Seen;
@@ -377,7 +379,7 @@ void AEnzzoGravityField::ReleaseAndFling()
 
 			FVector Out = A->GetActorLocation() - Center;
 			const float Dist = Out.Size();
-			const float Strength = FMath::Max(0.35f, FEnzzoMagicRules::BlastFalloff(Dist, Radius * 1.15f));
+			const float Strength = FMath::Max(0.35f, FEnzzoMagicRules::BlastFalloff(Dist, EffectiveRadius));
 			if (Dist < 10.0f)
 			{
 				Out = FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0.5f);
@@ -388,20 +390,20 @@ void AEnzzoGravityField::ReleaseAndFling()
 
 			if (ACharacter* C = Cast<ACharacter>(A))
 			{
-				C->LaunchCharacter(Out * (FlingSpeedCm * 0.65f * Strength) + FVector(0.f, 0.f, 220.f), true, true);
+				C->LaunchCharacter(Out * (FlingSpeedCm * 0.65f * Strength * Mult) + FVector(0.f, 0.f, 220.f * Mult), true, true);
 			}
 			else if (UPrimitiveComponent* P = H.GetComponent(); P && P->IsSimulatingPhysics())
 			{
 				P->WakeRigidBody();
-				P->SetPhysicsLinearVelocity(Out * (FlingSpeedCm * Strength), false);
+				P->SetPhysicsLinearVelocity(Out * (FlingSpeedCm * Strength * Mult), false);
 			}
 		}
 
 		if (DistortionVfx)
 		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, DistortionVfx, Center, FRotator::ZeroRotator, FVector(2.5f));
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, DistortionVfx, Center, FRotator::ZeroRotator, FVector(2.5f * FMath::Sqrt(Mult)));
 		}
-		AEdenMagicVfxActor::SpawnEffect(World, EEdenVfxPreset::SingularityRelease, Center, FVector::UpVector, Radius * 1.1f);
+		AEdenMagicVfxActor::SpawnEffect(World, EEdenVfxPreset::SingularityRelease, Center, FVector::UpVector, EffectiveRadius);
 	}
 
 	Destroy();

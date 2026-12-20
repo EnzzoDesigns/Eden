@@ -190,9 +190,11 @@ void UEdenMagicHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 		RootPanel->SetVisibility(ESlateVisibility::Visible);
 	}
 
-	const FLinearColor ReticleColor = !State.HoldingLabel.IsEmpty()
-		? FLinearColor::White
-		: (State.bCharging ? EdenMagicHudStyle::Violet : (!State.TargetLabel.IsEmpty() ? EdenMagicHudStyle::Cyan : EdenMagicHudStyle::Cream));
+	const FLinearColor ReticleColor = State.bInPerfectWindow
+		? FLinearColor(1.0f, 0.86f, 0.22f, 1.0f)
+		: (!State.HoldingLabel.IsEmpty()
+			? FLinearColor::White
+			: (State.bCharging ? EdenMagicHudStyle::Violet : (!State.TargetLabel.IsEmpty() ? EdenMagicHudStyle::Cyan : EdenMagicHudStyle::Cream)));
 	SetCrosshairVis(ESlateVisibility::Visible, ReticleColor);
 
 	// Update Owl MP Bar & Status
@@ -202,13 +204,35 @@ void UEdenMagicHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 		MPBar->SetPercent(MpRatio);
 		const FLinearColor MpCol = (MpRatio < 0.22f)
 			? FLinearColor(0.95f, 0.28f, 0.22f, 1.0f)
-			: (State.bIsChanneling ? FLinearColor(0.55f, 0.35f, 1.00f, 1.0f) : FLinearColor(0.20f, 0.56f, 1.00f, 1.0f));
+			: (State.bInPerfectWindow
+				? FLinearColor(1.0f, 0.84f, 0.20f, 1.0f)
+				: (State.bIsChanneling ? FLinearColor(0.55f, 0.35f, 1.00f, 1.0f) : FLinearColor(0.20f, 0.56f, 1.00f, 1.0f)));
 		MPBar->SetFillColorAndOpacity(MpCol);
 	}
 	if (MPText)
 	{
-		const TCHAR* Suffix = State.bIsChanneling ? TEXT("  •  CHANNELING") : (MpRatio < 0.99f ? TEXT("  •  REGEN") : TEXT(""));
-		MPText->SetText(FText::FromString(FString::Printf(TEXT("ARCANE MP  %d / %d%s"), FMath::RoundToInt(State.CurrentMP), FMath::RoundToInt(State.MaxMP), Suffix)));
+		FString Suffix;
+		if (State.bPerfectReleaseFlash)
+		{
+			Suffix = TEXT("  ★ PERFECT RELEASE (1.85x)!");
+		}
+		else if (State.bInPerfectWindow)
+		{
+			Suffix = TEXT("  ★ PERFECT TIMING (1.85x) — RELEASE!");
+		}
+		else if (State.bFireboltBursting)
+		{
+			Suffix = TEXT("  •  BURST FIRE (0.62x Rapid)");
+		}
+		else if (State.bIsChanneling)
+		{
+			Suffix = FString::Printf(TEXT("  •  AMPLIFYING (%.2fx)"), State.ChannelPowerMultiplier);
+		}
+		else if (MpRatio < 0.99f)
+		{
+			Suffix = TEXT("  •  REGEN");
+		}
+		MPText->SetText(FText::FromString(FString::Printf(TEXT("ARCANE MP  %d / %d%s"), FMath::RoundToInt(State.CurrentMP), FMath::RoundToInt(State.MaxMP), *Suffix)));
 	}
 
 	if (SpellSlotsText && State.CooldownFractions.Num() >= FEnzzoMagicLabConfig::NumSpells)
@@ -230,8 +254,12 @@ void UEdenMagicHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 
 	if (ChargeBar)
 	{
-		ChargeBar->SetVisibility(State.bCharging ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
-		ChargeBar->SetPercent(State.ChargeLevel);
+		const bool bShowResonance = State.bCharging || (State.bIsChanneling && !State.bFireboltBursting);
+		ChargeBar->SetVisibility(bShowResonance ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		ChargeBar->SetPercent(State.bCharging ? FMath::Max(State.ChargeLevel, State.ResonanceProgress) : State.ResonanceProgress);
+		ChargeBar->SetFillColorAndOpacity(State.bInPerfectWindow
+			? FLinearColor(1.0f, 0.85f, 0.18f, 1.0f)
+			: EdenMagicHudStyle::Violet);
 	}
 
 	if (TargetStatusText)
