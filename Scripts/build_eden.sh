@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Fast, low-noise incremental build + headless test runner for Eden: Thread & Ash (UE 5.9).
-# Designed to minimize AI token/credit usage by combining build, editor check, and tests
-# into one command with compact output (errors + summary only).
+# Designed to minimize AI token/credit usage by combining editor check, build, and tests
+# into a single command with compact output (errors + summary only).
 #
 # Usage:
-#   ./Scripts/build_eden.sh                  # Incremental build only
-#   ./Scripts/build_eden.sh --test           # Build + run Eden.Magic tests (if Editor closed)
-#   ./Scripts/build_eden.sh --test Eden      # Build + run all Eden.* tests
+#   ./Scripts/build_eden.sh                   # Fast incremental build only
+#   ./Scripts/build_eden.sh --test            # Build + run Eden.Magic tests (if Editor closed)
+#   ./Scripts/build_eden.sh --test Eden       # Build + run all Eden.* tests (Magic + Input + etc.)
+#   ./Scripts/build_eden.sh --all-tests       # Build + run Eden.Magic and Eden.Input tests
 
 set -euo pipefail
 
@@ -28,6 +29,10 @@ while [[ $# -gt 0 ]]; do
         shift
       fi
       ;;
+    --all-tests)
+      RUN_TESTS=1
+      TEST_FILTER="Eden.Magic+Eden.Input"
+      ;;
     --no-test)
       RUN_TESTS=0
       ;;
@@ -43,6 +48,9 @@ EDITOR_OPEN=0
 if pgrep -q "UnrealEditor"; then
   EDITOR_OPEN=1
   echo "[eden-build] Note: UnrealEditor is open (UBT will produce a hot-reload dylib)."
+else
+  # Clean any stale hot-reload dylibs so UBT links directly to the primary module.
+  rm -f "$PROJ_DIR"/Binaries/Mac/libUnrealEditor-EdenThreadAndAsh-[0-9]*.dylib 2>/dev/null || true
 fi
 
 LOG_FILE="/tmp/eden_build_last.log"
@@ -58,7 +66,7 @@ if [[ $BUILD_RC -ne 0 ]]; then
 fi
 
 echo "[eden-build] BUILD SUCCEEDED"
-grep -E "^\[[0-9]+/[0-9]+\]|Total time|Result:" "$LOG_FILE" | tail -n 8 || true
+grep -E "^\[[0-9]+/[0-9]+\]|Total time|Result:" "$LOG_FILE" | tail -n 6 || true
 
 if [[ $RUN_TESTS -eq 1 ]]; then
   if [[ $EDITOR_OPEN -eq 1 ]]; then
@@ -76,7 +84,7 @@ if [[ $RUN_TESTS -eq 1 ]]; then
   set -e
 
   echo "[eden-build] TESTS ($TEST_FILTER):"
-  grep -E "Test Completed|Automation Test Queue Empty|No automation tests matched" "$TEST_LOG" | tail -n 30 || true
+  grep -E "Test Completed|Automation Test Queue Empty|No automation tests matched" "$TEST_LOG" | tail -n 35 || true
 
   if grep -q "Result={Fail}" "$TEST_LOG" || grep -q "No automation tests matched" "$TEST_LOG" || [[ $TEST_RC -ne 0 ]]; then
     echo "[eden-build] TEST FAILURES DETECTED (exit $TEST_RC)"
