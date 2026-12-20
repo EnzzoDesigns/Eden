@@ -1,4 +1,6 @@
 #include "UI/EdenAbilityBarWidget.h"
+#include "Characters/EdenOwlMageCharacter.h"
+#include "Weapons/EdenDeerCombatComponent.h"
 
 #include "Blueprint/GameViewportSubsystem.h"
 #include "Blueprint/WidgetTree.h"
@@ -182,28 +184,103 @@ namespace EdenBar
 void UEdenAbilityBarWidget::PaintGlyph(EEdenBarAction Action, const FGeometry& G, FSlateWindowElementList& Out, int32 Layer, const FVector2f& C, float R, float Alpha) const
 {
 	using namespace EdenBar;
+
+	// Determine active character & Deer class so attack buttons change dynamically
+	bool bOwl = false;
+	EEdenDeerClass DeerClass = EEdenDeerClass::Archer;
+	if (const APlayerController* PC = GetOwningPlayer())
+	{
+		if (const APawn* P = PC->GetPawn())
+		{
+			bOwl = P->IsA(AEdenOwlMageCharacter::StaticClass());
+			if (!bOwl)
+			{
+				if (const UEdenDeerCombatComponent* DC = P->FindComponentByClass<UEdenDeerCombatComponent>())
+				{
+					DeerClass = DC->GetActiveClass();
+				}
+			}
+		}
+	}
+
 	TArray<TArray<FVector2f>> L;   // polylines in unit space (-1..1, y down)
 	switch (Action)
 	{
 	case EEdenBarAction::Bow:
 	{
-		TArray<FVector2f> Bow; Arc(Bow, -0.55f, 0.f, 1.05f, -55.f, 55.f, 14); L.Add(Bow);
-		L.Add({ Bow[0], FVector2f(-0.25f, 0.f), Bow.Last() });            // drawn string
-		Arrow(L, FVector2f(-0.25f, 0.f), FVector2f(0.9f, 0.f), 0.28f);
+		if (bOwl)
+		{
+			// Arcane flame / Firebolt glyph
+			L.Add({ FVector2f(0.f, -0.85f), FVector2f(0.45f, -0.1f), FVector2f(0.32f, 0.55f), FVector2f(0.f, 0.8f), FVector2f(-0.32f, 0.55f), FVector2f(-0.45f, -0.1f), FVector2f(0.f, -0.85f) });
+			L.Add({ FVector2f(0.f, -0.35f), FVector2f(0.18f, 0.25f), FVector2f(0.f, 0.5f), FVector2f(-0.18f, 0.25f), FVector2f(0.f, -0.35f) });
+		}
+		else if (DeerClass == EEdenDeerClass::Sword)
+		{
+			// Broadsword glyph (vertical blade + crossguard + pommel)
+			L.Add({ FVector2f(0.f, -0.88f), FVector2f(0.14f, -0.6f), FVector2f(0.12f, 0.35f), FVector2f(-0.12f, 0.35f), FVector2f(-0.14f, -0.6f), FVector2f(0.f, -0.88f) });
+			L.Add({ FVector2f(-0.5f, 0.35f), FVector2f(0.5f, 0.35f) });
+			L.Add({ FVector2f(0.f, 0.35f), FVector2f(0.f, 0.82f) });
+		}
+		else if (DeerClass == EEdenDeerClass::Dagger)
+		{
+			// Crossed Dual Daggers glyph
+			L.Add({ FVector2f(-0.72f, -0.72f), FVector2f(0.55f, 0.55f) });
+			L.Add({ FVector2f(0.25f, 0.55f), FVector2f(0.55f, 0.25f) });
+			L.Add({ FVector2f(0.72f, -0.72f), FVector2f(-0.55f, 0.55f) });
+			L.Add({ FVector2f(-0.25f, 0.55f), FVector2f(-0.55f, 0.25f) });
+		}
+		else
+		{
+			TArray<FVector2f> Bow; Arc(Bow, -0.55f, 0.f, 1.05f, -55.f, 55.f, 14); L.Add(Bow);
+			L.Add({ Bow[0], FVector2f(-0.25f, 0.f), Bow.Last() });            // drawn string
+			Arrow(L, FVector2f(-0.25f, 0.f), FVector2f(0.9f, 0.f), 0.28f);
+		}
 		break;
 	}
 	case EEdenBarAction::Volley:
-		for (float Ang : { -62.f, -40.f, -18.f })
+		if (bOwl)
 		{
-			const float A = FMath::DegreesToRadians(Ang);
-			const FVector2f O(-0.7f, 0.6f);
-			Arrow(L, O, O + FVector2f(FMath::Cos(A), FMath::Sin(A)) * 1.45f, 0.24f);
+			// Charged Blast star/orb glyph
+			TArray<FVector2f> Orb; Arc(Orb, 0.f, 0.f, 0.42f, 0.f, 360.f, 16); L.Add(Orb);
+			L.Add({ FVector2f(0.f, -0.85f), FVector2f(0.f, 0.85f) });
+			L.Add({ FVector2f(-0.85f, 0.f), FVector2f(0.85f, 0.f) });
+		}
+		else if (DeerClass != EEdenDeerClass::Archer)
+		{
+			// Crescent Arc Slash glyph
+			TArray<FVector2f> Outer; Arc(Outer, -0.2f, 0.f, 0.85f, -65.f, 65.f, 14); L.Add(Outer);
+			TArray<FVector2f> Inner; Arc(Inner, -0.4f, 0.f, 0.72f, -55.f, 55.f, 12); L.Add(Inner);
+		}
+		else
+		{
+			for (float Ang : { -62.f, -40.f, -18.f })
+			{
+				const float A = FMath::DegreesToRadians(Ang);
+				const FVector2f O(-0.7f, 0.6f);
+				Arrow(L, O, O + FVector2f(FMath::Cos(A), FMath::Sin(A)) * 1.45f, 0.24f);
+			}
 		}
 		break;
 	case EEdenBarAction::Pierce:
-		Arrow(L, FVector2f(-0.9f, 0.f), FVector2f(0.9f, 0.f), 0.3f);
-		L.Add({ FVector2f(0.15f, -0.65f), FVector2f(0.15f, -0.18f) });
-		L.Add({ FVector2f(0.15f, 0.18f), FVector2f(0.15f, 0.65f) });
+		if (bOwl)
+		{
+			// Gravity vortex swirl glyph
+			TArray<FVector2f> Outer; Arc(Outer, 0.f, 0.f, 0.72f, 0.f, 270.f, 16); L.Add(Outer);
+			TArray<FVector2f> Inner; Arc(Inner, 0.f, 0.f, 0.35f, 90.f, 360.f, 12); L.Add(Inner);
+		}
+		else if (DeerClass != EEdenDeerClass::Archer)
+		{
+			// Spatial Cleave diagonal cut line glyph
+			L.Add({ FVector2f(-0.8f, 0.75f), FVector2f(0.8f, -0.75f) });
+			L.Add({ FVector2f(-0.45f, -0.35f), FVector2f(-0.15f, -0.1f) });
+			L.Add({ FVector2f(0.15f, 0.1f), FVector2f(0.45f, 0.35f) });
+		}
+		else
+		{
+			Arrow(L, FVector2f(-0.9f, 0.f), FVector2f(0.9f, 0.f), 0.3f);
+			L.Add({ FVector2f(0.15f, -0.65f), FVector2f(0.15f, -0.18f) });
+			L.Add({ FVector2f(0.15f, 0.18f), FVector2f(0.15f, 0.65f) });
+		}
 		break;
 	case EEdenBarAction::Dash:
 		L.Add({ FVector2f(-0.55f, -0.55f), FVector2f(-0.05f, 0.f), FVector2f(-0.55f, 0.55f) });

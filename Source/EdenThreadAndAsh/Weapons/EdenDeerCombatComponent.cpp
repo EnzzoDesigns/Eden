@@ -4,11 +4,16 @@
 #include "Bosses/EdenBossCharacter.h"
 #include "Environment/EdenDestructibleComponent.h"
 #include "Magic/EnzzoMagicStatusComponent.h"
+#include "Magic/EdenMagicVfxActor.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/OverlapResult.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "UObject/ConstructorHelpers.h"
@@ -32,6 +37,91 @@ void UEdenDeerCombatComponent::BeginPlay()
 {
 	Super::BeginPlay();
 	Mastery.InitDefaults();
+	EnsureWeaponVisuals();
+	UpdateWeaponVisibility();
+}
+
+void UEdenDeerCombatComponent::EnsureWeaponVisuals()
+{
+	AEdenPlayerCharacter* Deer = Cast<AEdenPlayerCharacter>(GetOwner());
+	if (!Deer || Deer->bCanUseMagic || SwordBladeMesh)
+	{
+		return;
+	}
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!Cube)
+	{
+		return;
+	}
+
+	USceneComponent* AttachParent = Deer->GetMesh() ? static_cast<USceneComponent*>(Deer->GetMesh()) : Deer->GetRootComponent();
+	const FName RightSocket = (Deer->GetMesh() && Deer->GetMesh()->DoesSocketExist(TEXT("hand_r"))) ? FName(TEXT("hand_r")) : FName(NAME_None);
+	const FName LeftSocket  = (Deer->GetMesh() && Deer->GetMesh()->DoesSocketExist(TEXT("hand_l"))) ? FName(TEXT("hand_l")) : FName(NAME_None);
+
+	auto MakeBlade = [&](const TCHAR* Name, FName Socket, FVector RelLoc, FRotator RelRot, FVector Scale) -> UStaticMeshComponent*
+	{
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(Deer, Name);
+		C->SetStaticMesh(Cube);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCastShadow(false);
+		C->SetReceivesDecals(false);
+		C->AttachToComponent(AttachParent, FAttachmentTransformRules::KeepRelativeTransform, Socket);
+		C->SetRelativeLocation(RelLoc);
+		C->SetRelativeRotation(RelRot);
+		C->SetRelativeScale3D(Scale);
+		C->RegisterComponent();
+		return C;
+	};
+
+	const bool bHasSockets = (RightSocket != NAME_None);
+	SwordBladeMesh  = MakeBlade(TEXT("DeerSwordBlade"),  RightSocket, bHasSockets ? FVector(0.f, 45.f, 0.f) : FVector(38.f, 34.f, 20.f), bHasSockets ? FRotator(0.f, 0.f, 0.f) : FRotator(15.f, 0.f, 0.f), FVector(0.06f, 0.14f, 1.25f));
+	SwordGuardMesh  = MakeBlade(TEXT("DeerSwordGuard"),  RightSocket, bHasSockets ? FVector(0.f, 10.f, 0.f) : FVector(38.f, 34.f, -26.f), FRotator::ZeroRotator, FVector(0.08f, 0.36f, 0.08f));
+	DaggerRightMesh = MakeBlade(TEXT("DeerDaggerRight"), RightSocket, bHasSockets ? FVector(0.f, 22.f, 0.f) : FVector(34.f, 30.f, 8.f),  FRotator(25.f, 0.f, 0.f), FVector(0.04f, 0.09f, 0.52f));
+	DaggerLeftMesh  = MakeBlade(TEXT("DeerDaggerLeft"),  LeftSocket,  bHasSockets ? FVector(0.f, 22.f, 0.f) : FVector(34.f, -30.f, 8.f), FRotator(25.f, 0.f, 0.f), FVector(0.04f, 0.09f, 0.52f));
+}
+
+void UEdenDeerCombatComponent::UpdateWeaponVisibility()
+{
+	AEdenPlayerCharacter* Deer = Cast<AEdenPlayerCharacter>(GetOwner());
+	if (!Deer || Deer->bCanUseMagic)
+	{
+		return;
+	}
+	EnsureWeaponVisuals();
+
+	const bool bArcher = (Mastery.ActiveClass == EEdenDeerClass::Archer);
+	const bool bDagger = (Mastery.ActiveClass == EEdenDeerClass::Dagger);
+	const bool bSword  = (Mastery.ActiveClass == EEdenDeerClass::Sword);
+
+	// Hide/show Blueprint BowMesh so the Deer never holds a bow in Sword or Dagger class
+	TArray<UPrimitiveComponent*> Prims;
+	Deer->GetComponents<UPrimitiveComponent>(Prims);
+	for (UPrimitiveComponent* P : Prims)
+	{
+		if (P && P->GetName().Contains(TEXT("Bow"), ESearchCase::IgnoreCase))
+		{
+			P->SetVisibility(bArcher, true);
+		}
+	}
+
+	if (SwordBladeMesh)  { SwordBladeMesh->SetVisibility(bSword); }
+	if (SwordGuardMesh)  { SwordGuardMesh->SetVisibility(bSword); }
+	if (DaggerRightMesh) { DaggerRightMesh->SetVisibility(bDagger); }
+	if (DaggerLeftMesh)  { DaggerLeftMesh->SetVisibility(bDagger); }
+
+	// Tint equipped melee blades by active weapon element
+	const FLinearColor ElemCol = FEdenDeerCombatRules::ColorForElement(Mastery.ActiveElement);
+	const float Emissive = (Mastery.ActiveElement == EEdenWeaponElement::None) ? 0.35f : 3.0f;
+	for (UStaticMeshComponent* Blade : { SwordBladeMesh.Get(), DaggerRightMesh.Get(), DaggerLeftMesh.Get() })
+	{
+		if (!Blade) { continue; }
+		if (UMaterialInstanceDynamic* Mat = Blade->CreateAndSetMaterialInstanceDynamic(0))
+		{
+			Mat->SetVectorParameterValue(TEXT("BaseColor"), ElemCol);
+			Mat->SetVectorParameterValue(TEXT("Color"), ElemCol);
+			Mat->SetVectorParameterValue(TEXT("EmissiveColor"), ElemCol * Emissive);
+		}
+	}
 }
 
 void UEdenDeerCombatComponent::SwitchCombatClass(EEdenDeerClass NewClass)
@@ -45,6 +135,7 @@ void UEdenDeerCombatComponent::SwitchCombatClass(EEdenDeerClass NewClass)
 	{
 		ClassSwitchReadyTime = World->GetTimeSeconds() + 0.25;
 	}
+	UpdateWeaponVisibility();
 	OnClassChanged.Broadcast(NewClass);
 }
 
@@ -61,6 +152,7 @@ void UEdenDeerCombatComponent::SetActiveElement(EEdenWeaponElement NewElement)
 		return;
 	}
 	Mastery.ActiveElement = NewElement;
+	UpdateWeaponVisibility();
 	OnElementChanged.Broadcast(NewElement);
 }
 
@@ -131,6 +223,15 @@ bool UEdenDeerCombatComponent::PerformMeleeStrike()
 	const float RangeCm = bIsSword ? 270.0f : 200.0f;
 	const float SweepRadiusCm = bIsSword ? 145.0f : 95.0f;
 	const FVector StrikeCenter = Deer->GetActorLocation() + Dir * (RangeCm * 0.65f) + FVector(0.f, 0.f, 35.f);
+
+	// Visible elemental swing arc for every Sword / Dual-Dagger strike
+	AEdenMagicVfxActor::SpawnEffect(
+		World,
+		EEdenVfxPreset::MeleeSlashArc,
+		StrikeCenter,
+		Dir,
+		bIsSword ? 155.0f : 95.0f,
+		FEdenDeerCombatRules::ColorForElement(Mastery.ActiveElement));
 
 	const int32 ClassLv = bIsSword ? Mastery.SwordLevel : Mastery.DaggerLevel;
 	const float BaseDmg = (bIsSword ? 42.0f : 20.0f) * (1.0f + 0.08f * (ClassLv - 1));

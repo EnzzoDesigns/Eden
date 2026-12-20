@@ -280,11 +280,16 @@ void AEdenPlayerCharacter::ResetDodge()
 	bIsDodging = false;
 }
 
-void AEdenPlayerCharacter::CastAbilityX() // Volley (Spread Shot) — or Hold Q Charged Blast on Owl Mage
+void AEdenPlayerCharacter::CastAbilityX() // Volley (Archer) — Arc Slash (Dagger/Sword) — Hold Q Charged Blast (Owl)
 {
 	if (bCanUseMagic && MagicComponent)
 	{
 		MagicComponent->BeginCharge();
+		return;
+	}
+	if (!bCanUseMagic && DeerCombatComponent && DeerCombatComponent->GetActiveClass() != EEdenDeerClass::Archer)
+	{
+		DeerCombatComponent->CastSlashAbility(EEdenSlashAbility::ArcSlash);
 		return;
 	}
 	if (CurrentStamina < 30.0f) return;
@@ -303,11 +308,19 @@ void AEdenPlayerCharacter::ReleaseAbilityX()
 	}
 }
 
-void AEdenPlayerCharacter::CastAbilityY() // Heavy Piercing Shot — or Hold E Gravity Telekinesis on Owl Mage
+void AEdenPlayerCharacter::CastAbilityY() // Heavy Piercing Shot (Archer) — Spatial Cleave / Slash (Dagger/Sword) — Hold E Gravity (Owl)
 {
 	if (bCanUseMagic && MagicComponent)
 	{
 		MagicComponent->BeginGravity();
+		return;
+	}
+	if (!bCanUseMagic && DeerCombatComponent && DeerCombatComponent->GetActiveClass() != EEdenDeerClass::Archer)
+	{
+		if (!DeerCombatComponent->CastSlashAbility(EEdenSlashAbility::SpatialCleave))
+		{
+			DeerCombatComponent->PerformMeleeStrike();
+		}
 		return;
 	}
 	if (CurrentStamina < 40.0f) return;

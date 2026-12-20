@@ -1,5 +1,6 @@
 #include "Magic/EnzzoMagicProjectile.h"
 #include "Magic/EnzzoMagicStatusComponent.h"
+#include "Magic/EdenMagicVfxActor.h"
 #include "Environment/EdenDestructibleComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -247,7 +248,14 @@ void AEnzzoMagicProjectile::Explode(const FVector& Point, const FVector& Normal,
 
 	if (ImpactSystem && GetWorld())
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), ImpactSystem, Point, Normal.Rotation());
+		const float VfxScale = (LabKind == EEnzzoMagicLabSpell::ChargedBlast) ? 2.6f : 1.6f;
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), ImpactSystem, Point, Normal.Rotation(), FVector(VfxScale));
+		AEdenMagicVfxActor::SpawnEffect(
+			GetWorld(),
+			LabKind == EEnzzoMagicLabSpell::ChargedBlast ? EEdenVfxPreset::ExplosionBurst : EEdenVfxPreset::FireboltBurst,
+			Point,
+			Normal,
+			LabParams.RadiusCm());
 	}
 
 	// Shockwave visual

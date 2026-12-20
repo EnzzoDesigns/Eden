@@ -314,6 +314,27 @@ void AEdenHUD::PollLegacyUI()
 		InjectedMenus.Add(Menu);
 		UE_LOG(LogTemp, Log, TEXT("EdenHUD: CONTROLS and CLASS tabs added to %s"), *Menu->GetName());
 	}
+
+	// Automatically present the styled Warden Menu whenever WBP_RPGMenu opens (M / Tab / Start).
+	UUserWidget* OpenLegacy = FindOpenMenu();
+	const bool bIsLegacyOpen = (OpenLegacy != nullptr);
+	if (bIsLegacyOpen && !bWasLegacyMenuOpen)
+	{
+		bShowingLegacySubTab = false;
+		if (!ClassMenuWidget || !ClassMenuWidget->IsInViewport())
+		{
+			OpenClassMenu();
+		}
+	}
+	else if (!bIsLegacyOpen && bWasLegacyMenuOpen)
+	{
+		bShowingLegacySubTab = false;
+		if (ClassMenuWidget && ClassMenuWidget->IsInViewport())
+		{
+			ClassMenuWidget->Close();
+		}
+	}
+	bWasLegacyMenuOpen = bIsLegacyOpen;
 }
 
 UUserWidget* AEdenHUD::FindOpenMenu() const

@@ -86,6 +86,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Eden|HUD|Class")
 	void CloseClassMenu();
 
+	void MarkUserChoseLegacyTab() { bShowingLegacySubTab = true; }
+
 	// Console / test commands (also usable from -EdenUICmds):
 	//   EdenControls | EdenControlsClose | EdenInputDevice Gamepad|Keyboard|Auto | EdenRebind <Action> <Pad|Kb> <KeyName>
 	//   EdenControlsCapture <Action> <Pad|Kb> | EdenBindingsReset | EdenBindingsDump
@@ -130,6 +132,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UEdenControlsWidget> ControlsWidget;
 	UPROPERTY(Transient) TObjectPtr<UEdenMagicHudWidget> MagicHudWidget;
 	UPROPERTY(Transient) TObjectPtr<UEdenClassMenuWidget> ClassMenuWidget;
+	bool bWasLegacyMenuOpen = false;
+	bool bShowingLegacySubTab = false;
 	TWeakObjectPtr<APawn> SavedArcherPawn;
 	TWeakObjectPtr<APawn> SavedOwlMagePawn;
 	TSoftClassPtr<UUserWidget> LegacyHudClass;

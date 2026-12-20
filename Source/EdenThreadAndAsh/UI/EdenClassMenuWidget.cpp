@@ -637,6 +637,13 @@ bool UEdenClassMenuWidget::ForwardToLegacyButton(const TArray<FString>& Keywords
 
 void UEdenClassMenuWidget::SwitchToLegacyTab(const TArray<FString>& TabKeywords)
 {
+	if (APlayerController* PC = GetOwningPlayer())
+	{
+		if (AEdenHUD* Hud = Cast<AEdenHUD>(PC->GetHUD()))
+		{
+			Hud->MarkUserChoseLegacyTab();
+		}
+	}
 	if (ForwardToLegacyButton(TabKeywords))
 	{
 		Close();

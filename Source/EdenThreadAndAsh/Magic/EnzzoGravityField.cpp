@@ -1,6 +1,7 @@
 #include "Magic/EnzzoGravityField.h"
 #include "Magic/EnzzoMagicRules.h"
 #include "Magic/EnzzoMagicStatusComponent.h"
+#include "Magic/EdenMagicVfxActor.h"
 #include "Environment/EdenDestructibleComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SphereComponent.h"
@@ -284,8 +285,9 @@ void AEnzzoGravityField::ReleaseAndFling()
 
 		if (DistortionVfx)
 		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, DistortionVfx, Center);
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, DistortionVfx, Center, FRotator::ZeroRotator, FVector(2.5f));
 		}
+		AEdenMagicVfxActor::SpawnEffect(World, EEdenVfxPreset::SingularityRelease, Center, FVector::UpVector, Radius * 1.1f);
 	}
 
 	Destroy();

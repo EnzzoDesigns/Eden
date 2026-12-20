@@ -9,6 +9,7 @@
 #include "EdenDeerCombatComponent.generated.h"
 
 class UNiagaraSystem;
+class UStaticMeshComponent;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnEdenDeerClassChanged, EEdenDeerClass /*NewClass*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnEdenDeerElementChanged, EEdenWeaponElement /*NewElement*/);
@@ -74,12 +75,20 @@ protected:
 
 private:
 	FVector GetAimDirection() const;
+	void EnsureWeaponVisuals();
+	void UpdateWeaponVisibility();
 	void ApplyMeleeElementalEffects(AActor* Target, UPrimitiveComponent* TargetComp, const FVector& HitPos, const FVector& Dir, bool bIsSword);
 
 	double LastMeleeTime = -10.0;
 	double ClassSwitchReadyTime = 0.0;
 	double SlashCooldownEnds[4] = { 0.0, 0.0, 0.0, 0.0 };
 	bool bDualWieldOffhandToggle = false;
+
+	// Visible equipped class weapons (shown in Sword / Dagger classes; BowMesh hidden while active)
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> SwordBladeMesh;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> SwordGuardMesh;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> DaggerRightMesh;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> DaggerLeftMesh;
 
 	UPROPERTY() TObjectPtr<UNiagaraSystem> FireVfx;
 	UPROPERTY() TObjectPtr<UNiagaraSystem> FrostVfx;

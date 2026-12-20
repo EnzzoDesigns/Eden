@@ -3,6 +3,7 @@
 #include "Magic/EnzzoGravityField.h"
 #include "Magic/EnzzoGrimoireActor.h"
 #include "Magic/EnzzoMagicStatusComponent.h"
+#include "Magic/EdenMagicVfxActor.h"
 #include "Environment/EdenDestructibleComponent.h"
 #include "Characters/EdenPlayerCharacter.h"
 #include "Camera/CameraComponent.h"
@@ -1231,12 +1232,9 @@ bool UEnzzoMagicComponent::CastWind()
 
 	if (GatherVfx)
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, GatherVfx, Origin, AimDir.Rotation());
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, GatherVfx, Origin, AimDir.Rotation(), FVector(2.0f));
 	}
-	if (GravityVfx)
-	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, GravityVfx, Origin + AimDir * 300.0f, AimDir.Rotation());
-	}
+	AEdenMagicVfxActor::SpawnEffect(World, EEdenVfxPreset::WindGustRings, Origin, AimDir, RangeCm * 0.85f);
 
 	if (Player && WindStaminaCost > 0.0f)
 	{
@@ -1386,7 +1384,8 @@ void UEnzzoMagicComponent::FrostStreamTick()
 
 			if (!bWasFrozen && Status->IsFrozen() && FrostImpact)
 			{
-				UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FrostImpact, Center);
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FrostImpact, Center, FRotator::ZeroRotator, FVector(2.4f));
+				AEdenMagicVfxActor::SpawnEffect(World, EEdenVfxPreset::FrostBurst, Center, FVector::UpVector, 180.0f);
 			}
 		}
 
@@ -1518,15 +1517,16 @@ void UEnzzoMagicComponent::DetonateExplosion()
 	const float RadiusCm = Params.RadiusCm();
 	const FVector Center = ExplosionTargetPoint;
 
-	// Visuals (reuse FireImpact + GravityDistortion shockwave; zero dynamic lights)
+	// Visuals (dramatic layered dome + shockwave rings + scaled Niagara; zero dynamic lights)
 	if (Spells.Num() > 0 && Spells[0].Impact)
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Spells[0].Impact, Center, FRotator::ZeroRotator, FVector(2.5f));
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Spells[0].Impact, Center, FRotator::ZeroRotator, FVector(3.2f));
 	}
 	if (GravityVfx)
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, GravityVfx, Center, FRotator::ZeroRotator, FVector(2.2f));
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, GravityVfx, Center, FRotator::ZeroRotator, FVector(2.6f));
 	}
+	AEdenMagicVfxActor::SpawnEffect(World, EEdenVfxPreset::ExplosionBurst, Center, FVector::UpVector, RadiusCm);
 
 	// Radial physics + damage reusing FEnzzoMagicRules::BlastFalloff
 	TArray<FOverlapResult> Hits;
