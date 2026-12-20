@@ -7,8 +7,10 @@
 
 class UNiagaraSystem;
 class UMaterialInterface;
+class UMaterialInstanceDynamic;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UTexture2D;
 
 UENUM()
 enum class EEdenVfxPreset : uint8
@@ -37,12 +39,17 @@ public:
 		float RadiusCm,
 		const FLinearColor& AccentColor = FLinearColor(1.f, 0.5f, 0.15f, 1.f));
 
+	/** Cached Small Magic-style unlit translucent glowing runic circle material (HDR tintable, zero disk hitch after first load). */
+	static UMaterialInstanceDynamic* CreateRunicCircleMaterial(UObject* Outer, const FString& TextureFileName, const FLinearColor& HdrTint);
+
 protected:
 	virtual void Tick(float DeltaTime) override;
 
 private:
 	void InitPreset(EEdenVfxPreset InPreset, const FVector& InDir, float InRadiusCm, const FLinearColor& InColor);
 	void SpawnTranslucentPlumes(UMaterialInterface* Mat, int32 Count, float SpreadCm, float ScaleMin, float ScaleMax, float RiseSpeed);
+	void SpawnRunicDisc(const FString& TexFile, const FVector& LocalOffset, const FRotator& LocalRot, float StartScale, float EndScale, float SpinDegPerSec, const FLinearColor& HdrTint);
+	void SpawnRisingRuneRing(int32 Count, float RingRadiusCm, float RiseSpeed, const FLinearColor& HdrTint);
 
 	struct FPlumeState
 	{
@@ -52,7 +59,20 @@ private:
 		float EndScale;
 	};
 
+	struct FRunicDiscState
+	{
+		TObjectPtr<UStaticMeshComponent> Comp;
+		TObjectPtr<UMaterialInstanceDynamic> Mid;
+		FLinearColor BaseTint;
+		float StartScale = 1.f;
+		float EndScale = 2.f;
+		float SpinDegPerSec = 45.f;
+		float RiseSpeed = 0.f;
+		bool bBillboard = false;
+	};
+
 	TArray<FPlumeState> Plumes;
+	TArray<FRunicDiscState> RunicDiscs;
 	EEdenVfxPreset Preset = EEdenVfxPreset::FireboltBurst;
 	FVector Dir = FVector::ForwardVector;
 	float TargetRadiusCm = 300.0f;

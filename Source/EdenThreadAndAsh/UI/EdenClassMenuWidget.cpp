@@ -20,6 +20,7 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Components/WidgetSwitcher.h"
 #include "Engine/Texture2D.h"
 #include "GameFramework/PlayerController.h"
 #include "ImageUtils.h"
@@ -108,7 +109,7 @@ UButton* UEdenClassMenuWidget::MakeActionCard(const FString& Title, const FStrin
 	B->SetStyle(Style);
 
 	USizeBox* CardSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
-	CardSize->SetHeightOverride(155.f);
+	CardSize->SetHeightOverride(195.f);
 
 	UOverlay* Ov = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
 	CardSize->AddChild(Ov);
@@ -218,11 +219,15 @@ void UEdenClassMenuWidget::BuildTree()
 
 	// Top Tab Bar: CHARACTER | INVENTORY | SKILLS & MAGIC | FAST TRAVEL | QUESTS | CONTROLS | SETTINGS
 	UHorizontalBox* TabBar = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("TopTabBar"));
+	TabButtons.Empty();
+	TabLabels.Empty();
 	auto AddTab = [&](const FString& Name, bool bActive) -> UButton*
 	{
 		UTextBlock* L = nullptr;
-		UButton* B = MakeStyledButton(Name, 11, bActive ? FLinearColor(0.18f, 0.13f, 0.05f, 0.98f) : CardDark, bActive ? GoldBright : GoldTrim, L, FMargin(8.f, 7.f));
+		UButton* B = MakeStyledButton(Name, 11, bActive ? FLinearColor(0.22f, 0.16f, 0.05f, 0.98f) : CardDark, bActive ? GoldBright : GoldTrim, L, FMargin(8.f, 7.f));
 		if (bActive && L) { L->SetColorAndOpacity(FSlateColor(GoldBright)); }
+		TabButtons.Add(B);
+		TabLabels.Add(L);
 		if (UHorizontalBoxSlot* HS = TabBar->AddChildToHorizontalBox(B))
 		{
 			HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -240,12 +245,41 @@ void UEdenClassMenuWidget::BuildTree()
 
 	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(TabBar))
 	{
-		VS->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
+		VS->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
 		VS->SetHorizontalAlignment(HAlign_Fill);
 	}
 
+	// Live 7-Tab Content Switcher so every top tab opens immediately inside the Warden Menu
+	TabSwitcher = WidgetTree->ConstructWidget<UWidgetSwitcher>(UWidgetSwitcher::StaticClass(), TEXT("WardenTabSwitcher"));
+	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(TabSwitcher))
+	{
+		VS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		VS->SetHorizontalAlignment(HAlign_Fill);
+		VS->SetVerticalAlignment(VAlign_Fill);
+	}
+
+	// TAB 0: CHARACTER
+	UVerticalBox* CharTab = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("TabCharacter"));
+	TabSwitcher->AddChild(CharTab);
+
+	auto AddTabText = [&](UVerticalBox* TargetVB, const FString& Text, const char* Style, int32 Size, const FLinearColor& Col, FMargin Pad, ETextJustify::Type Justify = ETextJustify::Center) -> UTextBlock*
+	{
+		UTextBlock* T = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+		T->SetText(FText::FromString(Text));
+		T->SetFont(Font(Style, Size));
+		T->SetColorAndOpacity(FSlateColor(Col));
+		T->SetJustification(Justify);
+		T->SetAutoWrapText(true);
+		if (UVerticalBoxSlot* VS = TargetVB->AddChildToVerticalBox(T))
+		{
+			VS->SetPadding(Pad);
+			VS->SetHorizontalAlignment(HAlign_Fill);
+		}
+		return T;
+	};
+
 	// Section header: WARDEN CHARACTER & EXPEDITION STATUS
-	AddCenteredText(TEXT("WARDEN CHARACTER & EXPEDITION STATUS"), "Bold", 11, GoldTrim, FMargin(0.f, 0.f, 0.f, 6.f));
+	AddTabText(CharTab, TEXT("WARDEN CHARACTER & EXPEDITION STATUS"), "Bold", 11, GoldTrim, FMargin(0.f, 0.f, 0.f, 6.f));
 
 	// Character Portrait Switcher + Live Expedition Status Row
 	UHorizontalBox* HeroRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HeroRow"));
@@ -336,7 +370,7 @@ void UEdenClassMenuWidget::BuildTree()
 		HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		HS->SetVerticalAlignment(VAlign_Center);
 	}
-	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(HeroRow))
+	if (UVerticalBoxSlot* VS = CharTab->AddChildToVerticalBox(HeroRow))
 	{
 		VS->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
 		VS->SetHorizontalAlignment(HAlign_Fill);
@@ -360,7 +394,7 @@ void UEdenClassMenuWidget::BuildTree()
 			HS->SetPadding(FMargin(4.f, 0.f));
 		}
 	}
-	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(DeerClassRow)) { VS->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f)); VS->SetHorizontalAlignment(HAlign_Fill); }
+	if (UVerticalBoxSlot* VS = CharTab->AddChildToVerticalBox(DeerClassRow)) { VS->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f)); VS->SetHorizontalAlignment(HAlign_Fill); }
 
 	DeerElementRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
 	const TCHAR* ENames[6] = { TEXT("PHYSICAL"), TEXT("FIRE"), TEXT("ICE"), TEXT("LIGHTNING"), TEXT("LIGHT"), TEXT("EARTH") };
@@ -381,7 +415,7 @@ void UEdenClassMenuWidget::BuildTree()
 	ElemButtons[3]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleElem3);
 	ElemButtons[4]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleElem4);
 	ElemButtons[5]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleElem5);
-	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(DeerElementRow)) { VS->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f)); VS->SetHorizontalAlignment(HAlign_Fill); }
+	if (UVerticalBoxSlot* VS = CharTab->AddChildToVerticalBox(DeerElementRow)) { VS->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f)); VS->SetHorizontalAlignment(HAlign_Fill); }
 
 	// Context-sensitive Loadout Row: OWL 7 Spells (shown when Owl selected)
 	OwlSpellRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass());
@@ -404,7 +438,7 @@ void UEdenClassMenuWidget::BuildTree()
 	OwlSpellButtons[4]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleSpell4);
 	OwlSpellButtons[5]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleSpell5);
 	OwlSpellButtons[6]->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleSpell6);
-	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(OwlSpellRow)) { VS->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f)); VS->SetHorizontalAlignment(HAlign_Fill); }
+	if (UVerticalBoxSlot* VS = CharTab->AddChildToVerticalBox(OwlSpellRow)) { VS->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f)); VS->SetHorizontalAlignment(HAlign_Fill); }
 
 	// 4 Large Action Cards: RESUME ADVENTURE | CAMPFIRE | RETURN TO SANCTUARY | GAME SESSION
 	UHorizontalBox* CardsRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("ActionCardsRow"));
@@ -432,14 +466,14 @@ void UEdenClassMenuWidget::BuildTree()
 			HS->SetPadding(FMargin(5.f, 0.f));
 		}
 	}
-	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(CardsRow))
+	if (UVerticalBoxSlot* VS = CharTab->AddChildToVerticalBox(CardsRow))
 	{
 		VS->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
 		VS->SetHorizontalAlignment(HAlign_Fill);
 	}
 
 	// Reclaimed Haven — Hub Restoration (3 Emerald Buttons)
-	AddCenteredText(TEXT("RECLAIMED HAVEN  —  HUB RESTORATION (40 Gold Each)"), "Bold", 11, GoldTrim, FMargin(0.f, 0.f, 0.f, 6.f));
+	AddTabText(CharTab, TEXT("RECLAIMED HAVEN  —  HUB RESTORATION (40 Gold Each)"), "Bold", 11, GoldTrim, FMargin(0.f, 0.f, 0.f, 6.f));
 	UHorizontalBox* HubRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("HubRow"));
 	UTextBlock* H1 = nullptr; UTextBlock* H2 = nullptr; UTextBlock* H3 = nullptr;
 	UButton* ForgeBtn = MakeStyledButton(TEXT("Restore Forge (+12 ATK)"), 11, EmeraldFill, GoldTrim, H1, FMargin(10.f, 8.f));
@@ -456,10 +490,100 @@ void UEdenClassMenuWidget::BuildTree()
 			HS->SetPadding(FMargin(5.f, 0.f));
 		}
 	}
-	if (UVerticalBoxSlot* VS = VB->AddChildToVerticalBox(HubRow))
+	if (UVerticalBoxSlot* VS = CharTab->AddChildToVerticalBox(HubRow))
 	{
-		VS->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
+		VS->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
 		VS->SetHorizontalAlignment(HAlign_Fill);
+	}
+
+	// ---- TAB 1: INVENTORY ----
+	{
+		UVerticalBox* InvTab = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("TabInventory"));
+		TabSwitcher->AddChild(InvTab);
+		AddTabText(InvTab, TEXT("WARDEN INVENTORY & ELEMENTAL QUIVER"), "Bold", 14, GoldBright, FMargin(0.f, 6.f, 0.f, 10.f));
+		InventoryDetailText = AddTabText(InvTab, TEXT("Loading equipment and quiver stock..."), "Regular", 12, Cream, FMargin(12.f, 4.f, 12.f, 14.f), ETextJustify::Left);
+		UTextBlock* RL = nullptr;
+		UButton* ResupplyBtn = MakeStyledButton(TEXT("CAMPFIRE RESUPPLY  (Refill HP, Stamina & Elemental Arrows)"), 12, EmeraldFill, GoldBright, RL, FMargin(14.f, 10.f));
+		ResupplyBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleCampfireRest);
+		if (UVerticalBoxSlot* VS = InvTab->AddChildToVerticalBox(ResupplyBtn)) { VS->SetPadding(FMargin(40.f, 6.f)); VS->SetHorizontalAlignment(HAlign_Fill); }
+	}
+
+	// ---- TAB 2: SKILLS & MAGIC ----
+	{
+		UVerticalBox* SkTab = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("TabSkillsMagic"));
+		TabSwitcher->AddChild(SkTab);
+		AddTabText(SkTab, TEXT("DEER SLASH MASTERY & OWL GRIMOIRE SPELLS"), "Bold", 14, GoldBright, FMargin(0.f, 6.f, 0.f, 10.f));
+		SkillsDetailText = AddTabText(SkTab, TEXT("Loading mastery & grimoire details..."), "Regular", 12, Cream, FMargin(12.f, 4.f, 12.f, 10.f), ETextJustify::Left);
+	}
+
+	// ---- TAB 3: FAST TRAVEL ----
+	{
+		UVerticalBox* FtTab = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("TabFastTravel"));
+		TabSwitcher->AddChild(FtTab);
+		AddTabText(FtTab, TEXT("EDEN FAST TRAVEL WAYPOINTS"), "Bold", 14, GoldBright, FMargin(0.f, 6.f, 0.f, 12.f));
+		UTextBlock* L1 = nullptr; UTextBlock* L2 = nullptr; UTextBlock* L3 = nullptr;
+		UButton* B1 = MakeStyledButton(TEXT("LIVING CANOPY SANCTUARY  —  Safe Haven & Campfire"), 12, CardDark, GoldBright, L1, FMargin(14.f, 12.f));
+		UButton* B2 = MakeStyledButton(TEXT("RIVERHEART VILLAGE  —  Eastern Kingdom Outpost"), 12, CardDark, GoldTrim, L2, FMargin(14.f, 12.f));
+		UButton* B3 = MakeStyledButton(TEXT("BAYHOLD HARBOR  —  Coastal Citadel"), 12, CardDark, GoldTrim, L3, FMargin(14.f, 12.f));
+		B1->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleFastTravelSanctuary);
+		B2->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleFastTravelRiverheart);
+		B3->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleFastTravelBayhold);
+		for (UButton* B : { B1, B2, B3 })
+		{
+			if (UVerticalBoxSlot* VS = FtTab->AddChildToVerticalBox(B)) { VS->SetPadding(FMargin(36.f, 6.f)); VS->SetHorizontalAlignment(HAlign_Fill); }
+		}
+	}
+
+	// ---- TAB 4: QUESTS ----
+	{
+		UVerticalBox* QTab = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("TabQuests"));
+		TabSwitcher->AddChild(QTab);
+		AddTabText(QTab, TEXT("EXPEDITION QUEST LOG"), "Bold", 14, GoldBright, FMargin(0.f, 6.f, 0.f, 12.f));
+		AddTabText(QTab,
+			TEXT("• [ACTIVE]  Reclaim the Living Canopy — Explore Eden, defeat corrupted sentinels, and restore the sanctuary.\n\n")
+			TEXT("• [ACTIVE]  Path of the Blade (Deer Warden) — Master Archer, Dagger, and Sword classes and unlock Arc Slash, Spatial Cleave, and Dimensional Slash.\n\n")
+			TEXT("• [ACTIVE]  Arcane Synthesis (Owl Mage) — Weave Firebolt, Singularity, Wind, Frost, and Explosion in Magic Stance.\n\n")
+			TEXT("• [SIDE]    Reclaimed Haven — Restore the Forge (+12 ATK), Conservatory (8 Vessel), and Library (+15 ATK)."),
+			"Regular", 12, Cream, FMargin(18.f, 6.f, 18.f, 12.f), ETextJustify::Left);
+	}
+
+	// ---- TAB 5: CONTROLS ----
+	{
+		UVerticalBox* CTab = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("TabControls"));
+		TabSwitcher->AddChild(CTab);
+		AddTabText(CTab, TEXT("CONTROLS & REMAPPED D-PAD REFERENCE"), "Bold", 14, GoldBright, FMargin(0.f, 6.f, 0.f, 10.f));
+		AddTabText(CTab,
+			TEXT("• [M / Tab / Gamepad Start]        Toggle Warden Pause Menu\n")
+			TEXT("• [D-Pad Left / 2]                 Deer: Cycle Class (Archer / Dagger / Sword)  |  Owl: Previous Spell\n")
+			TEXT("• [D-Pad Right / 3]                Deer: Cycle Element (Physical / Fire / Ice / Lightning / Light / Earth)  |  Owl: Next Spell\n")
+			TEXT("• [D-Pad Down / 4]                 Switch Active Hero (Deer Warden <-> Owl Mage)\n")
+			TEXT("• [D-Pad Up]                       Use Vessel / Quick Slot\n")
+			TEXT("• [LMB / RT]                       Archer: Shoot Arrow  |  Sword/Dagger: Melee Combo  |  Owl: Cast Active Spell\n")
+			TEXT("• [Q / Gamepad X]                  Deer: Arc Slash / Spatial Cleave  |  Owl: Primary Magic Action\n")
+			TEXT("• [E / Gamepad Y]                  Deer: Dimensional Slash  |  Owl: Release Singularity / Grimoire Action\n")
+			TEXT("• [Tab / G]                        Owl: Toggle Grimoire / Magic Stance"),
+			"Regular", 11, Cream, FMargin(16.f, 4.f, 16.f, 12.f), ETextJustify::Left);
+		UTextBlock* CL = nullptr;
+		UButton* FullCtrlBtn = MakeStyledButton(TEXT("OPEN FULL KEYBINDING REMAPPER"), 12, EmeraldFill, GoldBright, CL, FMargin(14.f, 9.f));
+		FullCtrlBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleOpenFullControls);
+		if (UVerticalBoxSlot* VS = CTab->AddChildToVerticalBox(FullCtrlBtn)) { VS->SetPadding(FMargin(60.f, 4.f)); VS->SetHorizontalAlignment(HAlign_Fill); }
+	}
+
+	// ---- TAB 6: SETTINGS ----
+	{
+		UVerticalBox* STab = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("TabSettings"));
+		TabSwitcher->AddChild(STab);
+		AddTabText(STab, TEXT("SYSTEM & PERFORMANCE SETTINGS"), "Bold", 14, GoldBright, FMargin(0.f, 6.f, 0.f, 12.f));
+		AddTabText(STab,
+			TEXT("• Target Frame Rate:  60 FPS Locked (Lumen OFF, Virtual Shadow Maps OFF)\n")
+			TEXT("• Destruction Budget: 60 Active Fragments FIFO Cap (High-Performance Physics)\n")
+			TEXT("• Input System:       UE5 Enhanced Input + Live Gamepad / Keyboard Remapping\n")
+			TEXT("• Active Build:       Eden: Thread & Ash — Unreal Engine 5.9"),
+			"Regular", 12, Cream, FMargin(18.f, 6.f, 18.f, 14.f), ETextJustify::Left);
+		UTextBlock* ResL = nullptr;
+		UButton* ResBtn = MakeStyledButton(TEXT("RESUME ADVENTURE"), 12, EmeraldFill, GoldBright, ResL, FMargin(14.f, 10.f));
+		ResBtn->OnClicked.AddDynamic(this, &UEdenClassMenuWidget::HandleResumeAdventure);
+		if (UVerticalBoxSlot* VS = STab->AddChildToVerticalBox(ResBtn)) { VS->SetPadding(FMargin(80.f, 6.f)); VS->SetHorizontalAlignment(HAlign_Fill); }
 	}
 
 	// Status bar
@@ -657,6 +781,64 @@ void UEdenClassMenuWidget::Refresh()
 			FooterHintsText->SetText(FText::FromString(TEXT("[Start / M] Menu   |   [LT / RMB] Aim   |   [RT / LMB] Attack / Shoot   |   [Shift] Sprint   |   [Q / E] Skills")));
 		}
 	}
+
+	// Highlight active top tab pill
+	for (int32 i = 0; i < TabButtons.Num() && i < TabLabels.Num(); ++i)
+	{
+		StyleToggleButton(TabButtons[i], TabLabels[i], i == ActiveTabIndex, GoldBright);
+	}
+
+	// Refresh live Inventory tab text
+	if (InventoryDetailText)
+	{
+		if (UEdenDeerCombatComponent* DC = ResolveDeerCombat())
+		{
+			const FEdenWeaponMasteryState& M = DC->Mastery;
+			const auto CountOf = [&](EEdenWeaponElement E) -> int32 { const int32* P = M.ElementalArrows.Find(E); return P ? *P : 0; };
+			InventoryDetailText->SetText(FText::FromString(FString::Printf(
+				TEXT("EQUIPPED ARSENAL (DEER WARDEN)\n")
+				TEXT("  • Thornwatch Bow (Lv %d)   • Dual Shadow Daggers (Lv %d)   • Warden Longsword (Lv %d)\n\n")
+				TEXT("ELEMENTAL ARROW QUIVER\n")
+				TEXT("  • Fire Arrows: %d   |   Ice Arrows: %d   |   Lightning Arrows: %d\n")
+				TEXT("  • Light Arrows: %d  |   Earth Arrows: %d\n\n")
+				TEXT("OWL MAGE RELICS\n")
+				TEXT("  • Arcane Grimoire (7 Active Spells + Rune Combo Synthesizer)   • Vessel Charges: 5/5"),
+				M.ArcherLevel, M.DaggerLevel, M.SwordLevel,
+				CountOf(EEdenWeaponElement::Fire), CountOf(EEdenWeaponElement::Ice), CountOf(EEdenWeaponElement::Lightning),
+				CountOf(EEdenWeaponElement::Light), CountOf(EEdenWeaponElement::Earth))));
+		}
+		else
+		{
+			InventoryDetailText->SetText(FText::FromString(
+				TEXT("OWL MAGE ARCANE INVENTORY\n")
+				TEXT("  • Living Grimoire (Firebolt, Gravity, Charged Blast, Singularity, Wind, Frost, Explosion)\n")
+				TEXT("  • Arcane Focus Staff   • Vessel Charges: 5/5   • Gold: 250")));
+		}
+	}
+
+	// Refresh live Skills & Magic tab text
+	if (SkillsDetailText)
+	{
+		FString SlashLine = TEXT("Arc Slash [Unlocked]  •  Spatial Cleave [Lv 2]  •  Dimensional Slash [Lv 3]");
+		if (UEdenDeerCombatComponent* DC = ResolveDeerCombat())
+		{
+			const FEdenWeaponMasteryState& M = DC->Mastery;
+			SlashLine = FString::Printf(
+				TEXT("Slash Mastery Level %d (%d XP) — Arc Slash [Ready]  •  Spatial Cleave [%s]  •  Dimensional Slash [%s]"),
+				M.SlashMasteryLevel, M.SlashXP,
+				M.IsSlashUnlocked(EEdenSlashAbility::SpatialCleave) ? TEXT("Ready") : TEXT("Unlock Lv 2"),
+				M.IsSlashUnlocked(EEdenSlashAbility::DimensionalSlash) ? TEXT("Ready") : TEXT("Unlock Lv 3"));
+		}
+		SkillsDetailText->SetText(FText::FromString(FString::Printf(
+			TEXT("DEER WARDEN — UNIQUE SPATIAL SLASH PATH (Works Across All Classes)\n")
+			TEXT("  • %s\n")
+			TEXT("  • [Q / Gamepad X] Arc Slash / Spatial Cleave   |   [E / Gamepad Y] Dimensional Slash\n\n")
+			TEXT("OWL MAGE — ENZZO MAGIC LAB SPELLBOOK (Magic Stance)\n")
+			TEXT("  • [1] Firebolt   • [2] Gravity / Telekinesis   • [3] Charged Blast   • [4] Singularity (Hold & Release)\n")
+			TEXT("  • [5] Wind Gust  • [6] Continuous Frost        • [7] Stacked-Circle Explosion\n")
+			TEXT("  • Switch to Owl Mage (D-Pad Down / 4) and press [Tab / G] to open the Grimoire."),
+			*SlashLine)));
+	}
 }
 
 bool UEdenClassMenuWidget::ForwardToLegacyButton(const TArray<FString>& Keywords)
@@ -722,13 +904,63 @@ void UEdenClassMenuWidget::SwitchToLegacyTab(const TArray<FString>& TabKeywords)
 }
 
 // ---- Tab Handlers ----
-void UEdenClassMenuWidget::HandleTabCharacter()   { Refresh(); }
-void UEdenClassMenuWidget::HandleTabInventory()   { SwitchToLegacyTab({ TEXT("Inventory"), TEXT("Bag") }); }
-void UEdenClassMenuWidget::HandleTabSkillsMagic() { SwitchToLegacyTab({ TEXT("Skills"), TEXT("Magic") }); }
-void UEdenClassMenuWidget::HandleTabFastTravel()  { SwitchToLegacyTab({ TEXT("Travel"), TEXT("Map") }); }
-void UEdenClassMenuWidget::HandleTabQuests()      { SwitchToLegacyTab({ TEXT("Quest") }); }
-void UEdenClassMenuWidget::HandleTabSettings()    { SwitchToLegacyTab({ TEXT("Settings") }); }
-void UEdenClassMenuWidget::HandleTabControls()
+void UEdenClassMenuWidget::SetActiveTab(int32 TabIndex)
+{
+	ActiveTabIndex = FMath::Clamp(TabIndex, 0, 6);
+	if (TabSwitcher)
+	{
+		TabSwitcher->SetActiveWidgetIndex(ActiveTabIndex);
+	}
+	static const TCHAR* TabNames[7] = {
+		TEXT("Character & Loadout"), TEXT("Inventory & Quiver"), TEXT("Skills & Magic"),
+		TEXT("Fast Travel"), TEXT("Expedition Quests"), TEXT("Controls Reference"), TEXT("Settings")
+	};
+	SetStatusMessage(FString::Printf(TEXT("Viewing %s — Press [M] or [Esc] to resume."), TabNames[ActiveTabIndex]));
+	Refresh();
+}
+
+void UEdenClassMenuWidget::HandleTabCharacter()   { SetActiveTab(0); }
+void UEdenClassMenuWidget::HandleTabInventory()   { SetActiveTab(1); }
+void UEdenClassMenuWidget::HandleTabSkillsMagic() { SetActiveTab(2); }
+void UEdenClassMenuWidget::HandleTabFastTravel()  { SetActiveTab(3); }
+void UEdenClassMenuWidget::HandleTabQuests()      { SetActiveTab(4); }
+void UEdenClassMenuWidget::HandleTabControls()    { SetActiveTab(5); }
+void UEdenClassMenuWidget::HandleTabSettings()    { SetActiveTab(6); }
+
+void UEdenClassMenuWidget::HandleFastTravelSanctuary()
+{
+	if (!ForwardToLegacyButton({ TEXT("Sanctuary"), TEXT("Canopy") }))
+	{
+		if (APlayerController* PC = GetOwningPlayer())
+		{
+			if (APawn* P = PC->GetPawn()) { P->SetActorLocation(FVector(0.f, 0.f, 220.f)); }
+		}
+	}
+	SetStatusMessage(TEXT("Fast-traveled to Living Canopy Sanctuary."));
+	Close();
+}
+
+void UEdenClassMenuWidget::HandleFastTravelRiverheart()
+{
+	if (APlayerController* PC = GetOwningPlayer())
+	{
+		if (APawn* P = PC->GetPawn()) { P->SetActorLocation(FVector(4200.f, -1800.f, 280.f)); }
+	}
+	SetStatusMessage(TEXT("Fast-traveled to Riverheart Village."));
+	Close();
+}
+
+void UEdenClassMenuWidget::HandleFastTravelBayhold()
+{
+	if (APlayerController* PC = GetOwningPlayer())
+	{
+		if (APawn* P = PC->GetPawn()) { P->SetActorLocation(FVector(-3800.f, 3600.f, 280.f)); }
+	}
+	SetStatusMessage(TEXT("Fast-traveled to Bayhold Harbor."));
+	Close();
+}
+
+void UEdenClassMenuWidget::HandleOpenFullControls()
 {
 	if (APlayerController* PC = GetOwningPlayer())
 	{

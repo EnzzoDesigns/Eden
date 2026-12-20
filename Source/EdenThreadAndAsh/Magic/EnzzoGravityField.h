@@ -45,6 +45,9 @@ protected:
 	TObjectPtr<UStaticMeshComponent> EnergyRingMesh;
 
 	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UStaticMeshComponent> InnerPhotonRing;
+
+	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UNiagaraComponent> Effect;
 
 private:

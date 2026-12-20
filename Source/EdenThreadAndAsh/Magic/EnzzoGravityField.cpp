@@ -39,10 +39,23 @@ AEnzzoGravityField::AEnzzoGravityField()
 	EnergyRingMesh->SetupAttachment(RootComponent);
 	EnergyRingMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	EnergyRingMesh->SetCastShadow(false);
-	EnergyRingMesh->SetRelativeScale3D(FVector(2.2f, 2.2f, 0.08f));
-	if (SphereFinder.Succeeded())
+	EnergyRingMesh->SetRelativeRotation(FRotator(14.0f, 0.0f, -10.0f));
+	EnergyRingMesh->SetRelativeScale3D(FVector(7.5f, 7.5f, 1.0f));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneFinder(TEXT("/Engine/BasicShapes/Plane.Plane"));
+	if (PlaneFinder.Succeeded())
 	{
-		EnergyRingMesh->SetStaticMesh(SphereFinder.Object);
+		EnergyRingMesh->SetStaticMesh(PlaneFinder.Object);
+	}
+
+	InnerPhotonRing = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("InnerPhotonRing"));
+	InnerPhotonRing->SetupAttachment(RootComponent);
+	InnerPhotonRing->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	InnerPhotonRing->SetCastShadow(false);
+	InnerPhotonRing->SetRelativeRotation(FRotator(-18.0f, 0.0f, 12.0f));
+	InnerPhotonRing->SetRelativeScale3D(FVector(3.4f, 3.4f, 1.0f));
+	if (PlaneFinder.Succeeded())
+	{
+		InnerPhotonRing->SetStaticMesh(PlaneFinder.Object);
 	}
 
 	Effect = CreateDefaultSubobject<UNiagaraComponent>(TEXT("Distortion"));
@@ -83,17 +96,38 @@ void AEnzzoGravityField::BeginPlay()
 
 	if (CoreMesh)
 	{
+		// Pitch-black event horizon core (Small Magic black hole center)
+		CoreMesh->SetRelativeScale3D(FVector(1.45f));
 		if (UMaterialInstanceDynamic* Mat = CoreMesh->CreateAndSetMaterialInstanceDynamic(0))
 		{
-			Mat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(0.04f, 0.01f, 0.12f, 1.0f));
-			Mat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.04f, 0.01f, 0.12f, 1.0f));
-			Mat->SetVectorParameterValue(TEXT("EmissiveColor"), FLinearColor(0.45f, 0.22f, 0.95f, 1.0f));
+			Mat->SetVectorParameterValue(TEXT("BaseColor"), FLinearColor(0.005f, 0.002f, 0.015f, 1.0f));
+			Mat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.005f, 0.002f, 0.015f, 1.0f));
+			Mat->SetVectorParameterValue(TEXT("EmissiveColor"), FLinearColor(0.02f, 0.005f, 0.05f, 1.0f));
 		}
 	}
 	if (EnergyRingMesh)
 	{
-		// Use Niagara RuneOrbit + GravityDistortion instead of an opaque blockout cylinder
-		EnergyRingMesh->SetVisibility(false);
+		if (UMaterialInstanceDynamic* AccretionMat = AEdenMagicVfxActor::CreateRunicCircleMaterial(this, TEXT("T_SmallMagic_SingularityRing.png"), FLinearColor(5.2f, 1.4f, 9.5f, 1.0f)))
+		{
+			EnergyRingMesh->SetMaterial(0, AccretionMat);
+			EnergyRingMesh->SetVisibility(true);
+		}
+		else
+		{
+			EnergyRingMesh->SetVisibility(false);
+		}
+	}
+	if (InnerPhotonRing)
+	{
+		if (UMaterialInstanceDynamic* PhotonMat = AEdenMagicVfxActor::CreateRunicCircleMaterial(this, TEXT("T_SmallMagic_RunicCircle.png"), FLinearColor(7.0f, 3.8f, 9.8f, 1.0f)))
+		{
+			InnerPhotonRing->SetMaterial(0, PhotonMat);
+			InnerPhotonRing->SetVisibility(true);
+		}
+		else
+		{
+			InnerPhotonRing->SetVisibility(false);
+		}
 	}
 
 	GetWorldTimerManager().SetTimer(
@@ -138,7 +172,11 @@ void AEnzzoGravityField::ApplyPull()
 
 	if (EnergyRingMesh)
 	{
-		EnergyRingMesh->AddLocalRotation(FRotator(18.0f, 38.0f, 12.0f));
+		EnergyRingMesh->AddLocalRotation(FRotator(0.0f, 24.0f, 0.0f));
+	}
+	if (InnerPhotonRing)
+	{
+		InnerPhotonRing->AddLocalRotation(FRotator(0.0f, -42.0f, 0.0f));
 	}
 
 	TArray<FOverlapResult> Hits;

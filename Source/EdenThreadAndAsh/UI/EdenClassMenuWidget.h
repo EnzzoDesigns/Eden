@@ -15,6 +15,7 @@ class UImage;
 class UTexture2D;
 class UTextBlock;
 class UHorizontalBox;
+class UWidgetSwitcher;
 class UEdenDeerCombatComponent;
 class UEnzzoMagicComponent;
 
@@ -100,12 +101,24 @@ private:
 	void SelectDeerClass(EEdenDeerClass Class);
 	void SelectDeerElement(EEdenWeaponElement Elem);
 	void SelectOwlSpell(EEnzzoMagicLabSpell Spell);
+	void SetActiveTab(int32 TabIndex);
+
+	UFUNCTION() void HandleFastTravelSanctuary();
+	UFUNCTION() void HandleFastTravelRiverheart();
+	UFUNCTION() void HandleFastTravelBayhold();
+	UFUNCTION() void HandleOpenFullControls();
 
 	TWeakObjectPtr<UUserWidget> LinkedLegacyMenu;
+	int32 ActiveTabIndex = 0;
 
 	// Dynamic theme containers
 	UPROPERTY(Transient) TArray<TObjectPtr<UTexture2D>> LoadedArtTextures;
 	UPROPERTY(Transient) TObjectPtr<UBorder> MainFrameBorder;
+	UPROPERTY(Transient) TObjectPtr<UWidgetSwitcher> TabSwitcher;
+	UPROPERTY(Transient) TArray<TObjectPtr<UButton>> TabButtons;
+	UPROPERTY(Transient) TArray<TObjectPtr<UTextBlock>> TabLabels;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> InventoryDetailText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> SkillsDetailText;
 	UPROPERTY(Transient) TObjectPtr<UBorder> HeroCardOwlBorder;
 	UPROPERTY(Transient) TObjectPtr<UBorder> HeroCardDeerBorder;
 	UPROPERTY(Transient) TObjectPtr<UButton> OwlPortraitBtn;

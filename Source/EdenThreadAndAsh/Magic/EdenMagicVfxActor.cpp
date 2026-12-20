@@ -1,10 +1,14 @@
 #include "Magic/EdenMagicVfxActor.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "ImageUtils.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/Paths.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "UObject/ConstructorHelpers.h"
@@ -61,6 +65,104 @@ AEdenMagicVfxActor* AEdenMagicVfxActor::SpawnEffect(
 	return Fx;
 }
 
+UMaterialInstanceDynamic* AEdenMagicVfxActor::CreateRunicCircleMaterial(UObject* Outer, const FString& TextureFileName, const FLinearColor& HdrTint)
+{
+	static TMap<FString, TWeakObjectPtr<UTexture2D>> CachedTextures;
+	UTexture2D* Tex = nullptr;
+	if (TWeakObjectPtr<UTexture2D>* Found = CachedTextures.Find(TextureFileName))
+	{
+		Tex = Found->Get();
+	}
+	if (!Tex)
+	{
+		const FString FullPath = FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Magic/VFX"), TextureFileName);
+		Tex = FImageUtils::ImportFileAsTexture2D(FullPath);
+		if (Tex)
+		{
+			Tex->AddToRoot();
+			CachedTextures.Add(TextureFileName, Tex);
+		}
+	}
+
+	static TWeakObjectPtr<UMaterialInterface> BaseMat;
+	if (!BaseMat.IsValid())
+	{
+		BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Translucent.Widget3DPassThrough_Translucent"));
+	}
+	if (!BaseMat.IsValid() || !Tex) { return nullptr; }
+
+	UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(BaseMat.Get(), Outer ? Outer : GetTransientPackage());
+	if (Mid)
+	{
+		Mid->SetTextureParameterValue(TEXT("SlateUI"), Tex);
+		Mid->SetVectorParameterValue(TEXT("TintColorAndOpacity"), HdrTint);
+	}
+	return Mid;
+}
+
+void AEdenMagicVfxActor::SpawnRunicDisc(const FString& TexFile, const FVector& LocalOffset, const FRotator& LocalRot, float StartScale, float EndScale, float SpinDegPerSec, const FLinearColor& HdrTint)
+{
+	if (!PlaneMesh) { return; }
+	UMaterialInstanceDynamic* Mid = CreateRunicCircleMaterial(this, TexFile, HdrTint);
+	if (!Mid) { return; }
+
+	UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(this);
+	Comp->SetStaticMesh(PlaneMesh);
+	Comp->SetMaterial(0, Mid);
+	Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Comp->SetCastShadow(false);
+	Comp->SetReceivesDecals(false);
+	Comp->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
+	Comp->SetRelativeLocation(LocalOffset);
+	Comp->SetRelativeRotation(LocalRot);
+	Comp->SetRelativeScale3D(FVector(StartScale, StartScale, 1.f));
+	Comp->RegisterComponent();
+
+	FRunicDiscState St;
+	St.Comp = Comp;
+	St.Mid = Mid;
+	St.BaseTint = HdrTint;
+	St.StartScale = StartScale;
+	St.EndScale = EndScale;
+	St.SpinDegPerSec = SpinDegPerSec;
+	RunicDiscs.Add(St);
+}
+
+void AEdenMagicVfxActor::SpawnRisingRuneRing(int32 Count, float RingRadiusCm, float RiseSpeed, const FLinearColor& HdrTint)
+{
+	if (!PlaneMesh) { return; }
+	UMaterialInstanceDynamic* Mid = CreateRunicCircleMaterial(this, TEXT("T_SmallMagic_FloatingRune.png"), HdrTint);
+	if (!Mid) { return; }
+
+	for (int32 i = 0; i < Count; ++i)
+	{
+		const float Angle = (2.f * PI * i) / FMath::Max(1, Count);
+		const FVector Offset(FMath::Cos(Angle) * RingRadiusCm, FMath::Sin(Angle) * RingRadiusCm, FMath::FRandRange(20.f, 110.f));
+
+		UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(this);
+		Comp->SetStaticMesh(PlaneMesh);
+		Comp->SetMaterial(0, Mid);
+		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Comp->SetCastShadow(false);
+		Comp->SetReceivesDecals(false);
+		Comp->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
+		Comp->SetRelativeLocation(Offset);
+		Comp->SetRelativeScale3D(FVector(0.75f, 0.75f, 1.f));
+		Comp->RegisterComponent();
+
+		FRunicDiscState St;
+		St.Comp = Comp;
+		St.Mid = Mid;
+		St.BaseTint = HdrTint;
+		St.StartScale = 0.65f;
+		St.EndScale = 1.05f;
+		St.SpinDegPerSec = 0.f;
+		St.RiseSpeed = RiseSpeed + FMath::FRandRange(-40.f, 60.f);
+		St.bBillboard = true;
+		RunicDiscs.Add(St);
+	}
+}
+
 void AEdenMagicVfxActor::SpawnTranslucentPlumes(UMaterialInterface* Mat, int32 Count, float SpreadCm, float ScaleMin, float ScaleMax, float RiseSpeed)
 {
 	if (!PlaneMesh || !Mat) { return; }
@@ -102,32 +204,52 @@ void AEdenMagicVfxActor::InitPreset(EEdenVfxPreset InPreset, const FVector& InDi
 	switch (Preset)
 	{
 	case EEdenVfxPreset::FireboltBurst:
-		Duration = 0.75f;
+		Duration = 0.85f;
 		if (World)
 		{
 			if (FireImpactVfx) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FireImpactVfx, Loc, Rot, FVector(1.8f)); }
 			if (FireTrailVfx)  { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FireTrailVfx, Loc, Rot, FVector(1.4f)); }
 		}
+		SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(0, 0, 12.f), FRotator::ZeroRotator, 1.6f, 3.2f, 95.f, FLinearColor(6.5f, 2.2f, 0.55f, 1.f));
 		SpawnTranslucentPlumes(FireSpriteMat, 3, 55.f, 0.7f, 1.8f, 160.f);
 		SpawnTranslucentPlumes(SmokeSpriteMat, 3, 75.f, 0.9f, 2.4f, 210.f);
 		break;
 
 	case EEdenVfxPreset::ExplosionBurst:
-		Duration = 1.25f;
+		Duration = 2.6f;
 		if (World)
 		{
 			if (FireImpactVfx) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FireImpactVfx, Loc, FRotator::ZeroRotator, FVector(4.0f)); }
 			if (GravityVfx)    { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, GravityVfx, Loc, FRotator::ZeroRotator, FVector(3.2f)); }
-			if (CircleVfx)     { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, CircleVfx, Loc + FVector(0, 0, 14.f), FRotator::ZeroRotator, FVector(3.8f)); }
-			if (RuneOrbitVfx)  { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, RuneOrbitVfx, Loc + FVector(0, 0, 60.f), FRotator::ZeroRotator, FVector(2.8f)); }
 		}
-		// Small Magic-style billowing fire + smoke plumes
-		SpawnTranslucentPlumes(FireSpriteMat, 6, TargetRadiusCm * 0.35f, 1.5f, 4.2f, 280.f);
-		SpawnTranslucentPlumes(SmokeSpriteMat, 6, TargetRadiusCm * 0.45f, 2.0f, 5.5f, 340.f);
+		// Small Magic-style stacked cathedral-scale glowing crimson-white sky circles + rising runes + ground fire ring
+		{
+			const FLinearColor CrimsonGlow(7.5f, 2.1f, 2.8f, 1.0f);
+			const FLinearColor WhiteHotGlow(9.0f, 5.2f, 5.8f, 1.0f);
+			const FLinearColor GoldEmber(6.5f, 2.8f, 0.5f, 1.0f);
+			// Tier 0: Ground circle
+			SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(0, 0, 18.f),   FRotator::ZeroRotator, 4.5f, 6.2f,  35.f, GoldEmber);
+			// Tier 1: Lower mid-air circle
+			SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(0, 0, 220.f),  FRotator::ZeroRotator, 3.2f, 4.4f, -55.f, CrimsonGlow);
+			// Tier 2: Mid-height circle
+			SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(0, 0, 440.f),  FRotator::ZeroRotator, 2.4f, 3.3f,  75.f, CrimsonGlow);
+			// Tier 3: Upper-mid wide circle
+			SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(0, 0, 680.f),  FRotator::ZeroRotator, 4.8f, 6.4f, -45.f, CrimsonGlow);
+			// Tier 4: Small focal ring below canopy
+			SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(0, 0, 910.f),  FRotator::ZeroRotator, 2.1f, 2.8f,  95.f, WhiteHotGlow);
+			// Tier 5: Giant cathedral-scale overhead glowing sky circle
+			SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(0, 0, 1180.f), FRotator::ZeroRotator, 8.2f, 10.5f, -28.f, WhiteHotGlow);
+
+			// Rising glowing vertical Elder Futhark runes around the base
+			SpawnRisingRuneRing(10, TargetRadiusCm * 0.55f, 180.f, GoldEmber);
+		}
+		// Ground fire ring + smoke plumes
+		SpawnTranslucentPlumes(FireSpriteMat, 8, TargetRadiusCm * 0.42f, 1.6f, 4.2f, 240.f);
+		SpawnTranslucentPlumes(SmokeSpriteMat, 5, TargetRadiusCm * 0.45f, 2.0f, 5.2f, 310.f);
 		break;
 
 	case EEdenVfxPreset::WindGustRings:
-		Duration = 0.65f;
+		Duration = 0.75f;
 		if (World)
 		{
 			for (int32 i = 0; i < 3; ++i)
@@ -135,8 +257,9 @@ void AEdenMagicVfxActor::InitPreset(EEdenVfxPreset InPreset, const FVector& InDi
 				const FVector StepLoc = Loc + Dir * (140.f + i * 280.f);
 				if (FrostTrailVfx) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FrostTrailVfx, StepLoc, Rot, FVector(1.5f + i * 0.35f)); }
 			}
-			if (GatherVfx) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, GatherVfx, Loc + Dir * 120.f, Rot, FVector(2.2f)); }
 		}
+		SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), Dir * 90.f,  FRotator(90.f, 0.f, 0.f), 1.8f, 3.6f, 140.f, FLinearColor(2.2f, 6.2f, 4.5f, 1.f));
+		SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), Dir * 260.f, FRotator(90.f, 0.f, 0.f), 2.4f, 4.8f, -120.f, FLinearColor(2.8f, 6.8f, 5.2f, 1.f));
 		SpawnTranslucentPlumes(SmokeSpriteMat, 4, 90.f, 0.8f, 2.6f, 60.f);
 		for (FPlumeState& P : Plumes)
 		{
@@ -145,27 +268,29 @@ void AEdenMagicVfxActor::InitPreset(EEdenVfxPreset InPreset, const FVector& InDi
 		break;
 
 	case EEdenVfxPreset::FrostBurst:
-		Duration = 0.85f;
+		Duration = 1.15f;
 		if (World)
 		{
 			if (FrostImpactVfx) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FrostImpactVfx, Loc, FRotator::ZeroRotator, FVector(2.8f)); }
 			if (FrostTrailVfx)  { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FrostTrailVfx, Loc, FRotator::ZeroRotator, FVector(2.0f)); }
-			if (CircleVfx)      { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, CircleVfx, Loc + FVector(0, 0, 10.f), FRotator::ZeroRotator, FVector(1.8f)); }
 		}
+		SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(0, 0, 14.f),  FRotator::ZeroRotator, 2.8f, 5.2f,  60.f, FLinearColor(1.4f, 5.2f, 8.5f, 1.f));
+		SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(0, 0, 140.f), FRotator::ZeroRotator, 1.8f, 3.2f, -85.f, FLinearColor(2.8f, 6.8f, 9.0f, 1.f));
 		break;
 
 	case EEdenVfxPreset::SingularityRelease:
-		Duration = 0.9f;
+		Duration = 1.2f;
 		if (World)
 		{
 			if (GravityVfx)   { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, GravityVfx, Loc, FRotator::ZeroRotator, FVector(3.5f)); }
 			if (RuneOrbitVfx) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, RuneOrbitVfx, Loc, FRotator::ZeroRotator, FVector(2.8f)); }
-			if (GatherVfx)    { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, GatherVfx, Loc, FRotator::ZeroRotator, FVector(3.0f)); }
 		}
+		SpawnRunicDisc(TEXT("T_SmallMagic_SingularityRing.png"), FVector::ZeroVector, FRotator(14.f, 0.f, -8.f), 5.5f, 12.0f, 130.f, FLinearColor(5.5f, 1.8f, 9.5f, 1.f));
+		SpawnRisingRuneRing(8, 220.f, 220.f, FLinearColor(5.5f, 2.4f, 9.0f, 1.f));
 		break;
 
 	case EEdenVfxPreset::MeleeSlashArc:
-		Duration = 0.35f;
+		Duration = 0.42f;
 		if (World)
 		{
 			UNiagaraSystem* ArcVfx = (InColor.R > 0.85f && InColor.B < 0.35f) ? FireTrailVfx.Get()
@@ -175,10 +300,11 @@ void AEdenMagicVfxActor::InitPreset(EEdenVfxPreset InPreset, const FVector& InDi
 				UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, ArcVfx, Loc, Rot, FVector(1.5f));
 			}
 		}
+		SpawnRunicDisc(TEXT("T_SmallMagic_SingularityRing.png"), FVector(0, 0, 10.f), FRotator(18.f, 0.f, 12.f), 1.4f, 3.4f, 240.f, FLinearColor(InColor.R * 5.5f, InColor.G * 5.5f, InColor.B * 5.5f, 1.f));
 		break;
 	}
 
-	SetActorTickEnabled(Plumes.Num() > 0);
+	SetActorTickEnabled(Plumes.Num() > 0 || RunicDiscs.Num() > 0);
 	SetLifeSpan(Duration + 0.05f);
 }
 
@@ -195,6 +321,36 @@ void AEdenMagicVfxActor::Tick(float DeltaTime)
 		FRotator CamRot;
 		PC->GetPlayerViewPoint(CamLoc, CamRot);
 		bHasCam = true;
+	}
+
+	// Animate Small Magic glowing runic circles & rising runes
+	const float FadeIn = FMath::Clamp(T / 0.12f, 0.f, 1.f);
+	const float FadeOut = FMath::Clamp((1.f - T) / 0.25f, 0.f, 1.f);
+	const float Alpha = FadeIn * FadeOut;
+	for (FRunicDiscState& D : RunicDiscs)
+	{
+		if (!D.Comp) { continue; }
+		const float Sc = FMath::Lerp(D.StartScale, D.EndScale, FMath::Sqrt(T));
+		D.Comp->SetRelativeScale3D(FVector(Sc, Sc, 1.f));
+		if (D.RiseSpeed != 0.f)
+		{
+			D.Comp->AddRelativeLocation(FVector(0.f, 0.f, D.RiseSpeed * DeltaTime));
+		}
+		if (D.bBillboard && bHasCam)
+		{
+			const FVector ToCam = (CamLoc - D.Comp->GetComponentLocation()).GetSafeNormal();
+			D.Comp->SetWorldRotation(FRotationMatrix::MakeFromZ(ToCam).Rotator());
+		}
+		else if (D.SpinDegPerSec != 0.f)
+		{
+			D.Comp->AddLocalRotation(FRotator(0.f, D.SpinDegPerSec * DeltaTime, 0.f));
+		}
+		if (D.Mid)
+		{
+			FLinearColor Tint = D.BaseTint;
+			Tint.A = Alpha;
+			D.Mid->SetVectorParameterValue(TEXT("TintColorAndOpacity"), Tint);
+		}
 	}
 
 	for (FPlumeState& P : Plumes)
