@@ -49,6 +49,7 @@ AEdenArrowProjectile::AEdenArrowProjectile()
 	if (GA.Succeeded()) { SparkVfx = GA.Object; }
 
 	InitialLifeSpan = 5.0f;
+	SpawnCollisionHandlingMethod = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 }
 
 void AEdenArrowProjectile::ConfigureElementalArrow(EEdenWeaponElement InElement)
@@ -75,10 +76,13 @@ void AEdenArrowProjectile::BeginPlay()
 {
 	Super::BeginPlay();
 
-	// If BP_EdenPlayerCharacter spawned an arrow while in Owl Mage mode or Deer Sword/Dagger class,
+	// If BP_EdenHUD/BP_EdenPlayerCharacter spawned an arrow while in Owl Mage mode or Deer Sword/Dagger class,
 	// intercept it cleanly WITHOUT destroying synchronously in BeginPlay (so BP_EdenHUD's Set EffectId / Set ChargedDamage
 	// on the SpawnActor return value never throws pending-kill Blueprint Runtime Errors!).
-	if (AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(GetOwner()))
+	AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(GetOwner());
+	if (!Hero) { Hero = Cast<AEdenPlayerCharacter>(GetInstigator()); }
+	if (!Hero) { Hero = Cast<AEdenPlayerCharacter>(UGameplayStatics::GetPlayerPawn(this, 0)); }
+	if (Hero)
 	{
 		const bool bBlockArrow = Hero->bCanUseMagic
 			|| (Hero->DeerCombatComponent && Hero->DeerCombatComponent->GetActiveClass() != EEdenDeerClass::Archer);
@@ -148,7 +152,18 @@ void AEdenArrowProjectile::OnHit(UPrimitiveComponent* HitComp, AActor* OtherActo
 		return;
 	}
 
-	Destroy();
+	SetActorHiddenInGame(true);
+	SetActorEnableCollision(false);
+	if (CollisionComp)
+	{
+		CollisionComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+	if (ProjectileMovement)
+	{
+		ProjectileMovement->StopMovementImmediately();
+		ProjectileMovement->Deactivate();
+	}
+	SetLifeSpan(0.05f);
 }
 
 void AEdenArrowProjectile::ApplyElementalImpact(AActor* HitActor, UPrimitiveComponent* HitComp, const FHitResult& Hit)
