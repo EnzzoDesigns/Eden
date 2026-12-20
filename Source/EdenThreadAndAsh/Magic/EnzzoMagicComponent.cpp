@@ -217,7 +217,17 @@ void UEnzzoMagicComponent::BindMagicInput(UEnhancedInputComponent* Input)
 
 // ---- Input handlers ----
 
-void UEnzzoMagicComponent::OnGrimoire(const FInputActionValue&) { ToggleMagicStance(); }
+void UEnzzoMagicComponent::OnGrimoire(const FInputActionValue&)
+{
+	if (const AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(GetOwner()))
+	{
+		if (!Hero->bCanUseMagic)
+		{
+			return;
+		}
+	}
+	ToggleMagicStance();
+}
 void UEnzzoMagicComponent::OnCycle(const FInputActionValue&) { CycleSpell(); }
 void UEnzzoMagicComponent::OnCastStarted(const FInputActionValue&) { BeginCast(); }
 void UEnzzoMagicComponent::OnCastReleased(const FInputActionValue&) { ReleaseCast(); }
@@ -312,6 +322,14 @@ void UEnzzoMagicComponent::SetMagicStanceActive(bool bActive)
 
 void UEnzzoMagicComponent::ToggleMagicStance()
 {
+	if (const AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(GetOwner()))
+	{
+		if (!Hero->bCanUseMagic)
+		{
+			SetMagicStanceActive(false);
+			return;
+		}
+	}
 	SetMagicStanceActive(!bMagicStanceActive);
 }
 

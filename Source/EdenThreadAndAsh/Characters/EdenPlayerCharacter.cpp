@@ -363,23 +363,51 @@ void AEdenPlayerCharacter::PerformDodge()
 	bIsDodging = true;
 	bIsAiming = false;
 
-	// Blitz Dash direction: follow left-stick / WASD input if held, otherwise dash straight forward
-	FVector BlitzDir = LastMoveInputDir;
-	if (BlitzDir.IsNearlyZero())
+	// 360-degree Blitz Dash direction: read live Left Stick & WASD input relative to camera yaw
+	// so you can Blitz left, right, forward, backward, or diagonally!
+	FVector BlitzDir = FVector::ZeroVector;
+	const FRotator YawRot = Controller ? FRotator(0.f, Controller->GetControlRotation().Yaw, 0.f) : FRotator(0.f, GetActorRotation().Yaw, 0.f);
+	const FVector CamFwd = FRotationMatrix(YawRot).GetUnitAxis(EAxis::X);
+	const FVector CamRight = FRotationMatrix(YawRot).GetUnitAxis(EAxis::Y);
+
+	float InputFwd = 0.0f;
+	float InputRight = 0.0f;
+	if (const APlayerController* PC = Cast<APlayerController>(Controller))
 	{
-		if (Controller)
+		float StickX = 0.0f, StickY = 0.0f;
+		PC->GetInputAnalogStickState(EControllerAnalogStick::CAS_LeftStick, StickX, StickY);
+		if (FMath::Abs(StickX) > 0.18f || FMath::Abs(StickY) > 0.18f)
 		{
-			const FRotator YawRot(0.f, Controller->GetControlRotation().Yaw, 0.f);
-			BlitzDir = FRotationMatrix(YawRot).GetUnitAxis(EAxis::X);
+			InputRight += StickX;
+			InputFwd += StickY;
 		}
-		else
-		{
-			BlitzDir = GetActorForwardVector();
-		}
+		if (PC->IsInputKeyDown(EKeys::W)) { InputFwd += 1.0f; }
+		if (PC->IsInputKeyDown(EKeys::S)) { InputFwd -= 1.0f; }
+		if (PC->IsInputKeyDown(EKeys::D)) { InputRight += 1.0f; }
+		if (PC->IsInputKeyDown(EKeys::A)) { InputRight -= 1.0f; }
+	}
+	if (!FMath::IsNearlyZero(InputFwd) || !FMath::IsNearlyZero(InputRight))
+	{
+		BlitzDir = CamFwd * InputFwd + CamRight * InputRight;
+	}
+	else if (UCharacterMovementComponent* MoveComp = GetCharacterMovement(); MoveComp && !MoveComp->GetLastInputVector().IsNearlyZero())
+	{
+		BlitzDir = MoveComp->GetLastInputVector();
+	}
+	else
+	{
+		BlitzDir = CamFwd;
 	}
 	BlitzDir.Z = 0.0f;
-	BlitzDir.Normalize();
-	SetActorRotation(BlitzDir.Rotation());
+	if (!BlitzDir.Normalize())
+	{
+		BlitzDir = GetActorForwardVector();
+	}
+	// Only snap facing to BlitzDir when not locked to camera yaw (Owl Mage keeps aiming forward while side-blitzing!)
+	if (!bUseControllerRotationYaw)
+	{
+		SetActorRotation(BlitzDir.Rotation());
+	}
 
 	if (UCharacterMovementComponent* Move = GetCharacterMovement())
 	{
