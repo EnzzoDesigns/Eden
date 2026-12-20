@@ -780,22 +780,102 @@ void AEdenHUD::HandleBarActionInput(EEdenBarAction Action)
 	}
 
 	APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
-	const AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(P);
-	if (!P || P->IsA(AEdenOwlMageCharacter::StaticClass()) || (Hero && Hero->bCanUseMagic)) { return; }
+	AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(P);
+	if (!P || !Hero) { return; }
 
-	UEdenDeerCombatComponent* DC = P->FindComponentByClass<UEdenDeerCombatComponent>();
-	if (!DC || DC->GetActiveClass() == EEdenDeerClass::Archer) { return; }
-
-	if (Action == EEdenBarAction::Volley)
+	if (Action == EEdenBarAction::Dash)
 	{
-		DC->CastSlashAbility(EEdenSlashAbility::ArcSlash);
+		Hero->PerformDodge();
+		return;
 	}
-	else if (Action == EEdenBarAction::Pierce)
+	if (Action == EEdenBarAction::Vessel)
 	{
-		if (!DC->CastSlashAbility(EEdenSlashAbility::SpatialCleave))
+		Hero->CurrentHealth = FMath::Min(Hero->MaxHealth, Hero->CurrentHealth + 35.0f);
+		Hero->CurrentStamina = Hero->MaxStamina;
+		if (UEnzzoMagicComponent* M = Hero->FindComponentByClass<UEnzzoMagicComponent>())
+		{
+			M->CurrentMP = FMath::Min(M->MaxMP, M->CurrentMP + 50.0f);
+		}
+		return;
+	}
+
+	const bool bIsOwl = P->IsA(AEdenOwlMageCharacter::StaticClass()) || Hero->bCanUseMagic;
+	if (bIsOwl)
+	{
+		UEnzzoMagicComponent* M = Hero->FindComponentByClass<UEnzzoMagicComponent>();
+		if (!M) { return; }
+		if (!M->IsMagicStanceActive()) { M->SetMagicStanceActive(true); }
+
+		switch (Action)
+		{
+		case EEdenBarAction::Bow:
+			M->BeginCast();
+			break;
+		case EEdenBarAction::Volley:
+			M->SelectLabSpell(EEnzzoMagicLabSpell::ChargedBlast);
+			if (M->IsChargingBlast()) { M->EndCharge(); }
+			else { M->BeginCharge(); }
+			break;
+		case EEdenBarAction::Pierce:
+			M->SelectLabSpell(EEnzzoMagicLabSpell::Wind);
+			M->CastWind();
+			break;
+		case EEdenBarAction::Ward:
+			M->SelectLabSpell(EEnzzoMagicLabSpell::Explosion);
+			if (M->GetSpellCooldownRemaining(EEnzzoMagicLabSpell::Explosion) <= 0.0f)
+			{
+				M->BeginExplosionCharge();
+			}
+			else
+			{
+				M->SelectLabSpell(EEnzzoMagicLabSpell::Singularity);
+				M->BeginSingularity();
+			}
+			break;
+		default:
+			break;
+		}
+		return;
+	}
+
+	UEdenDeerCombatComponent* DC = Hero->FindComponentByClass<UEdenDeerCombatComponent>();
+	const bool bArcher = !DC || DC->GetActiveClass() == EEdenDeerClass::Archer;
+
+	switch (Action)
+	{
+	case EEdenBarAction::Bow:
+		if (bArcher)
+		{
+			Hero->StartFireBow();
+			Hero->ReleaseFireBow();
+		}
+		else
+		{
+			DC->PerformMeleeStrike();
+		}
+		break;
+	case EEdenBarAction::Volley:
+		if (bArcher) { Hero->CastAbilityX(); }
+		else { DC->CastSlashAbility(EEdenSlashAbility::ArcSlash); }
+		break;
+	case EEdenBarAction::Pierce:
+		if (bArcher) { Hero->CastAbilityY(); }
+		else if (!DC->CastSlashAbility(EEdenSlashAbility::SpatialCleave))
 		{
 			DC->CastSlashAbility(EEdenSlashAbility::ArcSlash);
 		}
+		break;
+	case EEdenBarAction::Ward:
+		if (DC)
+		{
+			if (!DC->CastSlashAbility(EEdenSlashAbility::DimensionalSlash))
+			{
+				DC->CastSlashAbility(EEdenSlashAbility::ArcSlash);
+			}
+		}
+		break;
+	default:
+		break;
 	}
 }
 

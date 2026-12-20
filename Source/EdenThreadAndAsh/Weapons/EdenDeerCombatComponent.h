@@ -65,6 +65,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Deer|Mastery")
 	const FEdenWeaponMasteryState& GetMasteryState() const { return Mastery; }
 
+	UFUNCTION(BlueprintPure, Category = "Deer|Slash")
+	float GetSlashCooldownRemaining(EEdenSlashAbility Ability) const
+	{
+		const int32 Idx = static_cast<int32>(Ability);
+		const UWorld* W = GetWorld();
+		if (!W || Idx < 0 || Idx >= 4) { return 0.0f; }
+		return FMath::Max(0.0f, static_cast<float>(SlashCooldownEnds[Idx] - W->GetTimeSeconds()));
+	}
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Deer|Mastery")
 	FEdenWeaponMasteryState Mastery;
 

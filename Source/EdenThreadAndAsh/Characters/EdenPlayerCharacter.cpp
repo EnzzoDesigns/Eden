@@ -229,7 +229,7 @@ void AEdenPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		{
 			EnhancedInputComponent->BindAction(FinisherAction, ETriggerEvent::Started, this, &AEdenPlayerCharacter::TryFinisher);
 		}
-		if (MagicComponent && bCanUseMagic)
+		if (MagicComponent)
 		{
 			MagicComponent->BindMagicInput(EnhancedInputComponent);
 		}

@@ -79,20 +79,25 @@ UEnzzoMagicComponent::UEnzzoMagicComponent()
 	RuneVfx = R.Object;
 	GravityVfx = G.Object;
 
-	// Default authored magic montages (native UE5 Mannequin open-palm defaults so limbs never stretch; fully editable in Details -> Magic|Animations!)
-	static ConstructorHelpers::FObjectFinder<UAnimMontage> MPalmFire(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_PalmCast_Fire.AM_Mannequin_PalmCast_Fire"));
-	static ConstructorHelpers::FObjectFinder<UAnimMontage> MPalmHold(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_PalmCast_Hold.AM_Mannequin_PalmCast_Hold"));
-	static ConstructorHelpers::FObjectFinder<UAnimMontage> MDualPalm(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_DualPalmCast_Hold.AM_Mannequin_DualPalmCast_Hold"));
-	static ConstructorHelpers::FObjectFinder<UAnimMontage> MExp(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_ChargedAttack.AM_Mannequin_ChargedAttack"));
-	static ConstructorHelpers::FObjectFinder<UAnimMontage> MFireFallback(TEXT("/Game/Characters/DeerArcher/Animations/Custom/AM_Eden_PalmCast_Fire.AM_Eden_PalmCast_Fire"));
-	static ConstructorHelpers::FObjectFinder<UAnimMontage> MChanFallback(TEXT("/Game/Characters/DeerArcher/Animations/Custom/AM_Eden_PalmCast_Hold.AM_Eden_PalmCast_Hold"));
-	if (MPalmFire.Succeeded())          { FireboltMontage = MPalmFire.Object; }
-	else if (MFireFallback.Succeeded()) { FireboltMontage = MFireFallback.Object; }
-	if (MPalmHold.Succeeded())          { ChannelLoopMontage = MPalmHold.Object; }
-	else if (MChanFallback.Succeeded()) { ChannelLoopMontage = MChanFallback.Object; }
-	if (MDualPalm.Succeeded())          { DualPalmChannelMontage = MDualPalm.Object; ExplosionChargeMontage = MDualPalm.Object; }
-	else if (MChanFallback.Succeeded()) { DualPalmChannelMontage = MChanFallback.Object; ExplosionChargeMontage = MChanFallback.Object; }
-	if (MExp.Succeeded())               { ExplosionDetonateMontage = MExp.Object; }
+	// Default authored per-spell native UE5 Mannequin montages (all hands forward at chest/shoulder height; fully editable in Details -> Magic|Animations!)
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MFire(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_Spell_Firebolt.AM_Mannequin_Spell_Firebolt"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MBurst(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_Spell_FireboltBurst.AM_Mannequin_Spell_FireboltBurst"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MGrav(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_Spell_Gravity.AM_Mannequin_Spell_Gravity"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MBlast(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_Spell_ChargedBlast.AM_Mannequin_Spell_ChargedBlast"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MSing(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_Spell_Singularity.AM_Mannequin_Spell_Singularity"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MWind(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_Spell_Wind.AM_Mannequin_Spell_Wind"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MFrost(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_Spell_Frost.AM_Mannequin_Spell_Frost"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MExpChg(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_Spell_Explosion.AM_Mannequin_Spell_Explosion"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MExpRel(TEXT("/Game/Characters/Mannequins/Anims/Custom/AM_Mannequin_Spell_ExplosionRelease.AM_Mannequin_Spell_ExplosionRelease"));
+	if (MFire.Succeeded())   { FireboltMontage = MFire.Object; }
+	if (MBurst.Succeeded())  { ChannelLoopMontage = MBurst.Object; }
+	if (MGrav.Succeeded())   { GravityMontage = MGrav.Object; }
+	if (MBlast.Succeeded())  { ChargedBlastMontage = MBlast.Object; }
+	if (MSing.Succeeded())   { SingularityMontage = MSing.Object; DualPalmChannelMontage = MSing.Object; }
+	if (MWind.Succeeded())   { WindMontage = MWind.Object; }
+	if (MFrost.Succeeded())  { FrostMontage = MFrost.Object; }
+	if (MExpChg.Succeeded()) { ExplosionChargeMontage = MExpChg.Object; }
+	if (MExpRel.Succeeded()) { ExplosionDetonateMontage = MExpRel.Object; }
 }
 
 void UEnzzoMagicComponent::RegisterDefaults()
@@ -475,6 +480,17 @@ bool UEnzzoMagicComponent::IsChannelingSpell() const
 	return bCharging || bChargingExplosion || bPouringFrost || bChannelingWind || bChannelingFireboltBurst || bSeeking || HeldPrimitive.IsValid() || ActiveSingularity.IsValid();
 }
 
+float UEnzzoMagicComponent::GetSpellCooldownRemaining(EEnzzoMagicLabSpell Spell) const
+{
+	const int32 Idx = static_cast<int32>(Spell);
+	return (Idx >= 0 && Idx < FEnzzoMagicLabConfig::NumSpells) ? FMath::Max(0.0f, Cooldowns[Idx]) : 0.0f;
+}
+
+float UEnzzoMagicComponent::GetActiveSpellCooldownRemaining() const
+{
+	return GetSpellCooldownRemaining(SelectedLabSpell);
+}
+
 float UEnzzoMagicComponent::GetHoldPowerMultiplier(bool& bOutPerfectWindow) const
 {
 	bOutPerfectWindow = false;
@@ -688,7 +704,7 @@ void UEnzzoMagicComponent::BeginWind()
 	WindPulseTimer = 0.0f;
 	SetState(EEnzzoCastState::Casting);
 	EnsureVisualHelpers();
-	ActiveChannelMontage = DualPalmChannelMontage ? DualPalmChannelMontage : ChannelLoopMontage;
+	ActiveChannelMontage = WindMontage ? WindMontage : (DualPalmChannelMontage ? DualPalmChannelMontage : ChannelLoopMontage);
 	PlayMagicMontage(ActiveChannelMontage.Get(), 1.0f);
 	CastWind();
 	UpdateTickState();
@@ -864,14 +880,6 @@ void UEnzzoMagicComponent::EndCharge()
 	bCharging = false;
 	ChargeSeconds = 0.0f;
 
-	AEdenPlayerCharacter* Player = Cast<AEdenPlayerCharacter>(GetOwner());
-	if (Player && ChargedBlastStaminaCost > 0.0f && Player->CurrentStamina < ChargedBlastStaminaCost)
-	{
-		SetState(EEnzzoCastState::Interrupted);
-		UpdateTickState();
-		return;
-	}
-
 	UpdateAim();
 	bool bPerfect = false;
 	const float PowerMult = GetHoldPowerMultiplier(bPerfect);
@@ -883,10 +891,6 @@ void UEnzzoMagicComponent::EndCharge()
 	Params.RadiusM *= FMath::Lerp(1.0f, 1.28f, FMath::Clamp((PowerMult - 1.0f) / 0.85f, 0.0f, 1.0f));
 	if (LaunchLabProjectile(EEnzzoMagicLabSpell::ChargedBlast, Params, FEnzzoMagicLabConfig::BlastLifeSec))
 	{
-		if (Player && ChargedBlastStaminaCost > 0.0f)
-		{
-			Player->CurrentStamina = FMath::Max(0.0f, Player->CurrentStamina - ChargedBlastStaminaCost);
-		}
 		Cooldowns[2] = FEnzzoMagicLabConfig::ChargedBlastCooldown;
 		KickTimer = 0.35f;
 		SetState(EEnzzoCastState::Release);
@@ -1083,15 +1087,15 @@ void UEnzzoMagicComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 
 	if (IsChannelingSpell())
 	{
-		// Keep channeling montage looping smoothly for the full hold duration:
-		// - Firebolt Burst -> single-hand right palm (ChannelLoopMontage, IMG_0457)
-		// - Explosion Charge -> ExplosionChargeMontage (defaults to DualPalmChannelMontage, IMG_0459)
-		// - All other twin-palm channeled spells (Charged Blast, Singularity, Wind, Frost, Gravity) -> DualPalmChannelMontage (IMG_0459)
-		UAnimMontage* DesiredMontage = bChannelingFireboltBurst
-			? ChannelLoopMontage.Get()
-			: (bChargingExplosion
-				? ExplosionChargeMontage.Get()
-				: (DualPalmChannelMontage ? DualPalmChannelMontage.Get() : ChannelLoopMontage.Get()));
+		// Each spell plays its own unique forward-facing native Mannequin montage while channeling!
+		UAnimMontage* DesiredMontage = ChannelLoopMontage.Get();
+		if (bChannelingFireboltBurst)        { DesiredMontage = ChannelLoopMontage.Get(); }
+		else if (bChargingExplosion)         { DesiredMontage = ExplosionChargeMontage ? ExplosionChargeMontage.Get() : DualPalmChannelMontage.Get(); }
+		else if (ActiveSingularity.IsValid()){ DesiredMontage = SingularityMontage ? SingularityMontage.Get() : DualPalmChannelMontage.Get(); }
+		else if (bPouringFrost)              { DesiredMontage = FrostMontage ? FrostMontage.Get() : DualPalmChannelMontage.Get(); }
+		else if (bChannelingWind)            { DesiredMontage = WindMontage ? WindMontage.Get() : DualPalmChannelMontage.Get(); }
+		else if (bCharging)                  { DesiredMontage = ChargedBlastMontage ? ChargedBlastMontage.Get() : DualPalmChannelMontage.Get(); }
+		else if (bSeeking || HeldPrimitive.IsValid()) { DesiredMontage = GravityMontage ? GravityMontage.Get() : ChannelLoopMontage.Get(); }
 		if (DesiredMontage)
 		{
 			if (ACharacter* Char = Cast<ACharacter>(GetOwner()))
@@ -1513,11 +1517,6 @@ void UEnzzoMagicComponent::BeginSingularity()
 	{
 		return;
 	}
-	AEdenPlayerCharacter* Player = Cast<AEdenPlayerCharacter>(OwnerActor);
-	if (Player && SingularityStaminaCost > 0.0f && Player->CurrentStamina < SingularityStaminaCost)
-	{
-		return;
-	}
 
 	UpdateAim();
 	const float MaxRangeCm = FEnzzoMagicLabConfig::SingularityCastRangeM * FEnzzoMagicLabConfig::MetersToCm;
@@ -1546,10 +1545,6 @@ void UEnzzoMagicComponent::BeginSingularity()
 		GravityVfx);
 
 	ActiveSingularity = Field;
-	if (Player && SingularityStaminaCost > 0.0f)
-	{
-		Player->CurrentStamina = FMath::Max(0.0f, Player->CurrentStamina - SingularityStaminaCost);
-	}
 	SetState(EEnzzoCastState::Casting);
 	UpdateTickState();
 }
@@ -1583,11 +1578,6 @@ bool UEnzzoMagicComponent::CastWind()
 	UWorld* World = GetWorld();
 	AActor* OwnerActor = GetOwner();
 	if (!World || !OwnerActor)
-	{
-		return false;
-	}
-	AEdenPlayerCharacter* Player = Cast<AEdenPlayerCharacter>(OwnerActor);
-	if (Player && WindStaminaCost > 0.0f && Player->CurrentStamina < WindStaminaCost)
 	{
 		return false;
 	}
@@ -1670,10 +1660,6 @@ bool UEnzzoMagicComponent::CastWind()
 	}
 	AEdenMagicVfxActor::SpawnEffect(World, EEdenVfxPreset::WindGustRings, Origin, AimDir, RangeCm * 0.85f);
 
-	if (Player && WindStaminaCost > 0.0f)
-	{
-		Player->CurrentStamina = FMath::Max(0.0f, Player->CurrentStamina - WindStaminaCost);
-	}
 	Cooldowns[Idx] = FEnzzoMagicLabConfig::WindCooldown;
 	KickTimer = 0.25f;
 	SetState(EEnzzoCastState::Release);
@@ -1751,19 +1737,6 @@ void UEnzzoMagicComponent::FrostStreamTick()
 	{
 		EndFrost();
 		return;
-	}
-
-	if (AEdenPlayerCharacter* Player = Cast<AEdenPlayerCharacter>(OwnerActor))
-	{
-		if (FrostStaminaCostPerTick > 0.0f)
-		{
-			if (Player->CurrentStamina < FrostStaminaCostPerTick)
-			{
-				EndFrost();
-				return;
-			}
-			Player->CurrentStamina = FMath::Max(0.0f, Player->CurrentStamina - FrostStaminaCostPerTick);
-		}
 	}
 
 	UpdateAim();
@@ -1850,11 +1823,6 @@ void UEnzzoMagicComponent::BeginExplosionCharge()
 	{
 		return;
 	}
-	AEdenPlayerCharacter* Player = Cast<AEdenPlayerCharacter>(OwnerActor);
-	if (Player && ExplosionStaminaCost > 0.0f && Player->CurrentStamina < ExplosionStaminaCost)
-	{
-		return;
-	}
 
 	UpdateAim();
 	const float MaxRangeCm = FEnzzoMagicLabConfig::ExplosionCastRangeM * FEnzzoMagicLabConfig::MetersToCm;
@@ -1914,8 +1882,8 @@ void UEnzzoMagicComponent::EndExplosionCharge()
 	{
 		return;
 	}
-	const float Level = FEnzzoMagicRules::ExplosionChargeLevel(ChargeSeconds);
-	if (Level >= 1.0f)
+	// Detonate reliably as soon as held >= 0.45s (holding longer scales up to 1.85x right before 0 MP!)
+	if (ChargeSeconds >= 0.45f)
 	{
 		DetonateExplosion();
 		return;
@@ -2342,10 +2310,12 @@ FEnzzoMagicHudState UEnzzoMagicComponent::GetMagicHudState() const
 	}
 
 	Out.CooldownFractions.Reserve(FEnzzoMagicLabConfig::NumSpells);
+	Out.CooldownSecondsRemaining.Reserve(FEnzzoMagicLabConfig::NumSpells);
 	for (int32 i = 0; i < FEnzzoMagicLabConfig::NumSpells; ++i)
 	{
 		const EEnzzoMagicLabSpell Sp = static_cast<EEnzzoMagicLabSpell>(i);
 		Out.CooldownFractions.Add(FEnzzoMagicRules::CooldownFraction(Cooldowns[i], FEnzzoMagicLabConfig::CooldownForSpell(Sp)));
+		Out.CooldownSecondsRemaining.Add(FMath::Max(0.0f, Cooldowns[i]));
 	}
 
 	Out.bCharging = bCharging || bChargingExplosion;

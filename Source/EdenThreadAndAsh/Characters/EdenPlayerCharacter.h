@@ -168,18 +168,19 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sand")
 	float CurrentSandWeight = 0.0f;
 
-protected:
-	void Move(const FInputActionValue& Value);
-	void Look(const FInputActionValue& Value);
 	void StartFireBow();
 	void ReleaseFireBow();
 	void PerformDodge();
-	void ResetDodge();
 	void CastAbilityX();
 	void ReleaseAbilityX();
 	void CastAbilityY();
 	void ReleaseAbilityY();
 	void TryFinisher();
+
+protected:
+	void Move(const FInputActionValue& Value);
+	void Look(const FInputActionValue& Value);
+	void ResetDodge();
 
 	void SpawnArrow(float DamageMultiplier, float SpeedMultiplier, float SpreadAngleDeg = 0.0f);
 	void UpdateSnowAndTrail(float DeltaTime);

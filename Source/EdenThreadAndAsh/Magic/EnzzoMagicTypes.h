@@ -83,9 +83,13 @@ struct EDENTHREADANDASH_API FEnzzoMagicHudState
 	UPROPERTY(BlueprintReadOnly, Category = "MagicLab|HUD")
 	EEnzzoMagicLabSpell ActiveSpell = EEnzzoMagicLabSpell::Firebolt;
 
-	/** Remaining cooldown fraction 0..1 for [Firebolt, Gravity, ChargedBlast]. */
+	/** Remaining cooldown fraction 0..1 for all 7 spells. */
 	UPROPERTY(BlueprintReadOnly, Category = "MagicLab|HUD")
 	TArray<float> CooldownFractions;
+
+	/** Remaining cooldown seconds for all 7 spells (for live countdown timer display). */
+	UPROPERTY(BlueprintReadOnly, Category = "MagicLab|HUD")
+	TArray<float> CooldownSecondsRemaining;
 
 	UPROPERTY(BlueprintReadOnly, Category = "MagicLab|HUD")
 	bool bCharging = false;

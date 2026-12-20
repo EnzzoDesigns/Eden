@@ -152,6 +152,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MagicLab|MP")
 	float GetMaxMP() const { return MaxMP; }
 
+	UFUNCTION(BlueprintPure, Category = "MagicLab|Cooldown")
+	float GetSpellCooldownRemaining(EEnzzoMagicLabSpell Spell) const;
+
+	UFUNCTION(BlueprintPure, Category = "MagicLab|Cooldown")
+	float GetActiveSpellCooldownRemaining() const;
+
 	/** Owl Mage MP pool (drains on cast / continuous hold, regenerates smoothly over time). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|MP", meta = (ClampMin = "10.0"))
 	float MaxMP = 100.0f;
@@ -225,16 +231,30 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Balance", meta = (ClampMin = "0"))
 	float ExplosionStaminaCost = 35.0f;
 
-	// ---- Editable Magic Animation Montages (swap with your own custom montages anytime in Details -> Magic|Animations) ----
+	// ---- Editable Per-Spell Magic Animation Montages (swap with your own custom montages anytime in Details -> Magic|Animations) ----
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Animations")
 	TObjectPtr<UAnimMontage> FireboltMontage;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Animations")
 	TObjectPtr<UAnimMontage> ChannelLoopMontage;
 
-	/** Two-handed double open-palm hold montage (IMG_0459) used for heavy/twin-palm channeled spells. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Animations")
 	TObjectPtr<UAnimMontage> DualPalmChannelMontage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Animations")
+	TObjectPtr<UAnimMontage> GravityMontage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Animations")
+	TObjectPtr<UAnimMontage> ChargedBlastMontage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Animations")
+	TObjectPtr<UAnimMontage> SingularityMontage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Animations")
+	TObjectPtr<UAnimMontage> WindMontage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Animations")
+	TObjectPtr<UAnimMontage> FrostMontage;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Animations")
 	TObjectPtr<UAnimMontage> ExplosionChargeMontage;

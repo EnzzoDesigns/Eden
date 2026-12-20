@@ -1,5 +1,6 @@
 #include "UI/EdenAbilityBarWidget.h"
 #include "Characters/EdenOwlMageCharacter.h"
+#include "Magic/EnzzoMagicComponent.h"
 #include "Weapons/EdenDeerCombatComponent.h"
 
 #include "Blueprint/GameViewportSubsystem.h"
@@ -354,7 +355,56 @@ int32 UEdenAbilityBarWidget::NativePaint(const FPaintArgs& Args, const FGeometry
 		Box(&DiscBrush, S.Center, FVector2f(S.Size, S.Size), FLinearColor::White, Base + 1);
 		Box(&InnerRingBrush, S.Center, FVector2f(S.Size - 10.f, S.Size - 10.f), FLinearColor::White, Base + 2);
 		if (bHover || F > 0.f) { Box(&HoverRingBrush, S.Center, FVector2f(S.Size - 2.f, S.Size - 2.f), FLinearColor(1.f, 1.f, 1.f, FMath::Max(bHover ? 0.8f : 0.f, F)), Base + 2); }
-		PaintGlyph(S.Action, AllottedGeometry, OutDrawElements, Base + 3, S.Center, S.Size * 0.5f, 0.85f + 0.15f * F);
+
+		// Query live cooldown seconds for this action button (Owl spells & Deer slashes)
+		float CooldownSec = 0.0f;
+		if (const APlayerController* PC = GetOwningPlayer())
+		{
+			if (const APawn* P = PC->GetPawn())
+			{
+				const AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(P);
+				const bool bOwl = P->IsA(AEdenOwlMageCharacter::StaticClass()) || (Hero && Hero->bCanUseMagic);
+				if (bOwl)
+				{
+					if (const UEnzzoMagicComponent* M = P->FindComponentByClass<UEnzzoMagicComponent>())
+					{
+						if (S.Action == EEdenBarAction::Bow)         { CooldownSec = M->GetActiveSpellCooldownRemaining(); }
+						else if (S.Action == EEdenBarAction::Volley) { CooldownSec = M->GetSpellCooldownRemaining(EEnzzoMagicLabSpell::ChargedBlast); }
+						else if (S.Action == EEdenBarAction::Pierce) { CooldownSec = M->GetSpellCooldownRemaining(EEnzzoMagicLabSpell::Wind); }
+						else if (S.Action == EEdenBarAction::Ward)   { CooldownSec = M->GetSpellCooldownRemaining(EEnzzoMagicLabSpell::Explosion); }
+					}
+				}
+				else if (const UEdenDeerCombatComponent* DC = P->FindComponentByClass<UEdenDeerCombatComponent>())
+				{
+					if (S.Action == EEdenBarAction::Volley && DC->GetActiveClass() != EEdenDeerClass::Archer)
+					{
+						CooldownSec = DC->GetSlashCooldownRemaining(EEdenSlashAbility::ArcSlash);
+					}
+					else if (S.Action == EEdenBarAction::Pierce && DC->GetActiveClass() != EEdenDeerClass::Archer)
+					{
+						CooldownSec = DC->GetSlashCooldownRemaining(EEdenSlashAbility::SpatialCleave);
+					}
+					else if (S.Action == EEdenBarAction::Ward)
+					{
+						CooldownSec = DC->GetSlashCooldownRemaining(EEdenSlashAbility::DimensionalSlash);
+					}
+				}
+			}
+		}
+
+		const bool bOnCooldown = CooldownSec > 0.05f;
+		PaintGlyph(S.Action, AllottedGeometry, OutDrawElements, Base + 3, S.Center, S.Size * 0.5f, bOnCooldown ? 0.28f : (0.85f + 0.15f * F));
+
+		if (bOnCooldown)
+		{
+			// Dark cooldown disc overlay + bold live countdown timer (e.g., "3.4s")
+			Box(&DiscBrush, S.Center, FVector2f(S.Size - 6.f, S.Size - 6.f), FLinearColor(0.05f, 0.04f, 0.08f, 0.72f), Base + 5);
+			FSlateFontInfo CdFont = FCoreStyle::GetDefaultFontStyle("Bold", bBig ? 16 : 13);
+			CdFont.OutlineSettings.OutlineSize = 2;
+			CdFont.OutlineSettings.OutlineColor = FLinearColor::Black;
+			const FString CdStr = FString::Printf(TEXT("%.1fs"), CooldownSec);
+			Text(CdStr, CdFont, S.Center, FLinearColor(1.0f, 0.86f, 0.35f, 1.0f), Base + 6);
+		}
 
 		// badge
 		const FString Badge = FEdenBindingSet::BadgeText(Set.Get(S.Action, Dev));

@@ -245,8 +245,8 @@ void UEdenMagicHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 		{
 			if (i > 0) { Line += TEXT(" | "); }
 			const bool bSel = (static_cast<int32>(State.SelectedSpell) == i);
-			const float Cd = State.CooldownFractions[i];
-			const FString CdTag = Cd > 0.01f ? FString::Printf(TEXT("(%.0f%%)"), Cd * 100.f) : TEXT("");
+			const float CdSec = State.CooldownSecondsRemaining.IsValidIndex(i) ? State.CooldownSecondsRemaining[i] : 0.0f;
+			const FString CdTag = CdSec > 0.05f ? FString::Printf(TEXT(" %.1fs"), CdSec) : TEXT("");
 			Line += bSel ? FString::Printf(TEXT("[*%s*%s]"), Names[i], *CdTag) : FString::Printf(TEXT("%s%s"), Names[i], *CdTag);
 		}
 		SpellSlotsText->SetText(FText::FromString(Line));
