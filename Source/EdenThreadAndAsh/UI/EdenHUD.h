@@ -4,6 +4,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Ticker.h"
 #include "GameFramework/HUD.h"
 #include "EdenHUD.generated.h"
 
@@ -140,6 +141,8 @@ private:
 	TSoftClassPtr<UUserWidget> LegacyMenuClass;
 	TArray<TWeakObjectPtr<UUserWidget>> InjectedMenus;
 	FTimerHandle LegacyPollHandle;
+	FTSTicker::FDelegateHandle MenuTickerHandle;
+	TWeakObjectPtr<UUserWidget> SuppressedLegacyMenu;
 	bool bCursorBeforeControls = false;
 	bool bLoggedLegacyHidden = false;
 };

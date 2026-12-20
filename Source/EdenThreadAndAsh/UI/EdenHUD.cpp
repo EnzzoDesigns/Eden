@@ -7,6 +7,7 @@
 #include "Components/InputComponent.h"
 #include "Engine/GameInstance.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "InputCoreTypes.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -92,7 +93,17 @@ void AEdenHUD::BeginPlay()
 		if (AbilityBar) { AbilityBar->AddToViewport(10); AbilityBar->ApplyViewportPlacement(); }
 		LegacyHudClass.LoadSynchronous();
 		LegacyMenuClass.LoadSynchronous();
-		GetWorldTimerManager().SetTimer(LegacyPollHandle, this, &AEdenHUD::PollLegacyUI, 0.25f, true, 0.05f);
+		// Use CoreTicker (not WorldTimerManager) so menu detection keeps running while the game is paused!
+		TWeakObjectPtr<AEdenHUD> WeakHud(this);
+		MenuTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakHud](float) -> bool
+		{
+			if (AEdenHUD* Self = WeakHud.Get())
+			{
+				Self->PollLegacyUI();
+				return true;
+			}
+			return false;
+		}), 0.1f);
 		UE_LOG(LogTemp, Log, TEXT("EdenHUD: round ability bar %s"), AbilityBar ? TEXT("created") : TEXT("FAILED"));
 	}
 	UE_LOG(LogTemp, Log, TEXT("EdenHUD: BeginPlay minimap=%s questline=%s location=%s banner=%s"),
@@ -176,6 +187,11 @@ void AEdenHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (QuestLineWidget) { QuestLineWidget->RemoveFromParent(); }
 	if (LocationWidget) { LocationWidget->RemoveFromParent(); }
 	if (ZoneBanner) { ZoneBanner->RemoveFromParent(); }
+	if (MenuTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(MenuTickerHandle);
+		MenuTickerHandle.Reset();
+	}
 	GetWorldTimerManager().ClearTimer(LegacyPollHandle);
 	if (AbilityBar) { AbilityBar->RemoveFromParent(); }
 	if (ControlsWidget) { ControlsWidget->OnClosed.RemoveAll(this); ControlsWidget->RemoveFromParent(); }
@@ -318,23 +334,17 @@ void AEdenHUD::PollLegacyUI()
 	// Automatically present the styled Warden Menu whenever WBP_RPGMenu opens (M / Tab / Start).
 	UUserWidget* OpenLegacy = FindOpenMenu();
 	const bool bIsLegacyOpen = (OpenLegacy != nullptr);
-	if (bIsLegacyOpen && !bWasLegacyMenuOpen)
+	const bool bClassMenuOpen = (ClassMenuWidget && ClassMenuWidget->IsInViewport());
+
+	if (bIsLegacyOpen && !bWasLegacyMenuOpen && !bShowingLegacySubTab && !bClassMenuOpen)
+	{
+		OpenClassMenu();
+	}
+	else if (!bIsLegacyOpen && !SuppressedLegacyMenu.IsValid() && bWasLegacyMenuOpen)
 	{
 		bShowingLegacySubTab = false;
-		if (!ClassMenuWidget || !ClassMenuWidget->IsInViewport())
-		{
-			OpenClassMenu();
-		}
 	}
-	else if (!bIsLegacyOpen && bWasLegacyMenuOpen)
-	{
-		bShowingLegacySubTab = false;
-		if (ClassMenuWidget && ClassMenuWidget->IsInViewport())
-		{
-			ClassMenuWidget->Close();
-		}
-	}
-	bWasLegacyMenuOpen = bIsLegacyOpen;
+	bWasLegacyMenuOpen = bIsLegacyOpen || SuppressedLegacyMenu.IsValid();
 }
 
 UUserWidget* AEdenHUD::FindOpenMenu() const
@@ -389,11 +399,17 @@ void AEdenHUD::OpenClassMenu()
 		if (!ClassMenuWidget) { return; }
 		ClassMenuWidget->OnClosed.AddUObject(this, &AEdenHUD::HandleClassMenuClosed);
 	}
-	ClassMenuWidget->SetLinkedLegacyMenu(FindOpenMenu());
+	if (UUserWidget* Legacy = FindOpenMenu())
+	{
+		SuppressedLegacyMenu = Legacy;
+		ClassMenuWidget->SetLinkedLegacyMenu(Legacy);
+		// Collapse the old menu while our styled Warden Menu is active so nothing bleeds through
+		Legacy->SetVisibility(ESlateVisibility::Collapsed);
+	}
 	if (!ClassMenuWidget->IsInViewport())
 	{
 		bCursorBeforeControls = PC->bShowMouseCursor;
-		ClassMenuWidget->AddToViewport(200);
+		ClassMenuWidget->AddToViewport(999);
 	}
 	ClassMenuWidget->Refresh();
 	FInputModeUIOnly Mode;
@@ -410,6 +426,22 @@ void AEdenHUD::CloseClassMenu()
 
 void AEdenHUD::HandleClassMenuClosed()
 {
+	if (SuppressedLegacyMenu.IsValid())
+	{
+		if (bShowingLegacySubTab)
+		{
+			// User picked Inventory / Skills / Quests / Settings -> reveal the legacy tab
+			SuppressedLegacyMenu->SetVisibility(ESlateVisibility::Visible);
+		}
+		else
+		{
+			// Resuming adventure -> ensure legacy menu is closed and game is unpaused
+			SuppressedLegacyMenu->SetVisibility(ESlateVisibility::Collapsed);
+			SuppressedLegacyMenu->RemoveFromParent();
+			if (UWorld* W = GetWorld()) { UGameplayStatics::SetGamePaused(W, false); }
+		}
+		SuppressedLegacyMenu.Reset();
+	}
 	HandleControlsClosed();
 }
 
