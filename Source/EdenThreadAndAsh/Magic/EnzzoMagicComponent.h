@@ -14,6 +14,7 @@ class UEnhancedInputComponent;
 class UEnhancedInputLocalPlayerSubsystem;
 class UNiagaraSystem;
 class UNiagaraComponent;
+class UAnimMontage;
 class UPrimitiveComponent;
 class UStaticMeshComponent;
 class AEnzzoGrimoireActor;
@@ -197,6 +198,19 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Balance", meta = (ClampMin = "0"))
 	float ExplosionStaminaCost = 35.0f;
 
+	// ---- Editable Magic Animation Montages (swap with your own custom montages anytime in Details -> Magic|Animations) ----
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Animations")
+	TObjectPtr<UAnimMontage> FireboltMontage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Animations")
+	TObjectPtr<UAnimMontage> ChannelLoopMontage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Animations")
+	TObjectPtr<UAnimMontage> ExplosionChargeMontage;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Animations")
+	TObjectPtr<UAnimMontage> ExplosionDetonateMontage;
+
 	FOnEnzzoMagicStanceChanged OnMagicStanceChanged;
 	FOnEnzzoRuneComboTriggered OnRuneComboTriggered;
 
@@ -296,6 +310,10 @@ private:
 	float GetActiveChannelMPDrainPerSec() const;
 	FLinearColor GetChannelCircleColor() const;
 	FVector ResolveHandWorldPos(bool bRightHand) const;
+	void PlayMagicMontage(UAnimMontage* Montage, float PlayRate = 1.0f);
+	void StopChannelMontage();
+
+	TWeakObjectPtr<UAnimMontage> ActiveChannelMontage;
 
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ActiveChannelCircleFront;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ActiveChannelCircleBack;

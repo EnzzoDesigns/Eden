@@ -8,6 +8,8 @@
 #include "Environment/EdenDestructionManagerSubsystem.h"
 #include "Environment/EdenDestructibleStructure.h"
 #include "Characters/EdenPlayerCharacter.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -76,6 +78,14 @@ UEnzzoMagicComponent::UEnzzoMagicComponent()
 	CircleVfx = CC.Object;
 	RuneVfx = R.Object;
 	GravityVfx = G.Object;
+
+	// Default authored magic montages (fully editable in Details -> Magic|Animations so you can swap in your own!)
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MFire(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Magic_1HAttack.AM_DeerArcher_Magic_1HAttack"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MChan(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Magic_2HCast.AM_DeerArcher_Magic_2HCast"));
+	static ConstructorHelpers::FObjectFinder<UAnimMontage> MExp(TEXT("/Game/Characters/DeerArcher/Animations/Montages/AM_DeerArcher_Magic_AreaAttack.AM_DeerArcher_Magic_AreaAttack"));
+	if (MFire.Succeeded()) { FireboltMontage = MFire.Object; }
+	if (MChan.Succeeded()) { ChannelLoopMontage = MChan.Object; ExplosionChargeMontage = MChan.Object; }
+	if (MExp.Succeeded())  { ExplosionDetonateMontage = MExp.Object; }
 }
 
 void UEnzzoMagicComponent::RegisterDefaults()
@@ -436,6 +446,7 @@ void UEnzzoMagicComponent::CancelActiveCast()
 	if (ActiveChannelCircleLeftFront) { ActiveChannelCircleLeftFront->SetVisibility(false); }
 	if (ActiveChannelCircleLeftBack)  { ActiveChannelCircleLeftBack->SetVisibility(false); }
 	FireboltHandCircleTimer = 0.0f;
+	StopChannelMontage();
 	SetState(EEnzzoCastState::Idle);
 	UpdateTickState();
 }
@@ -529,6 +540,33 @@ void UEnzzoMagicComponent::UpdateMP(float DeltaTime)
 	}
 }
 
+void UEnzzoMagicComponent::PlayMagicMontage(UAnimMontage* Montage, float PlayRate)
+{
+	if (!Montage) { return; }
+	if (ACharacter* Char = Cast<ACharacter>(GetOwner()))
+	{
+		Char->PlayAnimMontage(Montage, PlayRate);
+	}
+}
+
+void UEnzzoMagicComponent::StopChannelMontage()
+{
+	if (UAnimMontage* M = ActiveChannelMontage.Get())
+	{
+		if (ACharacter* Char = Cast<ACharacter>(GetOwner()))
+		{
+			if (USkeletalMeshComponent* Mesh = Char->GetMesh())
+			{
+				if (UAnimInstance* AnimInst = Mesh->GetAnimInstance())
+				{
+					AnimInst->Montage_Stop(0.20f, M);
+				}
+			}
+		}
+	}
+	ActiveChannelMontage.Reset();
+}
+
 void UEnzzoMagicComponent::BeginWind()
 {
 	if (bChannelingWind || CurrentMP < 2.0f) { return; }
@@ -536,6 +574,8 @@ void UEnzzoMagicComponent::BeginWind()
 	WindPulseTimer = 0.0f;
 	SetState(EEnzzoCastState::Casting);
 	EnsureVisualHelpers();
+	ActiveChannelMontage = ChannelLoopMontage;
+	PlayMagicMontage(ChannelLoopMontage, 1.0f);
 	CastWind();
 	UpdateTickState();
 }
@@ -545,6 +585,7 @@ void UEnzzoMagicComponent::EndWind()
 	if (!bChannelingWind) { return; }
 	bChannelingWind = false;
 	WindPulseTimer = 0.0f;
+	StopChannelMontage();
 	SetState(EEnzzoCastState::Idle);
 	UpdateTickState();
 }
@@ -571,6 +612,7 @@ bool UEnzzoMagicComponent::FireFirebolt()
 	KickTimer = 0.25f;
 	FireboltHandCircleTimer = 0.42f;
 	EnsureVisualHelpers();
+	PlayMagicMontage(FireboltMontage, 1.25f);
 	SetState(EEnzzoCastState::Release);
 	UpdateTickState();
 	return true;
@@ -822,6 +864,33 @@ void UEnzzoMagicComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	FrameInput.bFlow = HeldPrimitive.IsValid() || bSeeking || ActiveSingularity.IsValid() || bPouringFrost || bChannelingWind;
 	FrameInput.Kick = KickTimer;
 	LabCastSnapshot = FEnzzoRuneRecognizer::NextCastState(LabCastSnapshot, FrameInput, DeltaTime);
+
+	if (IsChannelingSpell())
+	{
+		// Keep channeling montage looping smoothly for the full hold duration
+		UAnimMontage* DesiredMontage = bChargingExplosion ? ExplosionChargeMontage.Get() : ChannelLoopMontage.Get();
+		if (DesiredMontage)
+		{
+			if (ACharacter* Char = Cast<ACharacter>(GetOwner()))
+			{
+				if (USkeletalMeshComponent* Mesh = Char->GetMesh())
+				{
+					if (UAnimInstance* AnimInst = Mesh->GetAnimInstance())
+					{
+						if (!AnimInst->Montage_IsPlaying(DesiredMontage))
+						{
+							ActiveChannelMontage = DesiredMontage;
+							Char->PlayAnimMontage(DesiredMontage, 0.85f);
+						}
+					}
+				}
+			}
+		}
+	}
+	else if (ActiveChannelMontage.IsValid())
+	{
+		StopChannelMontage();
+	}
 
 	if (bMagicStanceActive || IsChannelingSpell())
 	{
@@ -1790,6 +1859,8 @@ void UEnzzoMagicComponent::DetonateExplosion()
 		}
 	}
 
+	StopChannelMontage();
+	PlayMagicMontage(ExplosionDetonateMontage, 1.1f);
 	Cooldowns[static_cast<int32>(EEnzzoMagicLabSpell::Explosion)] = FEnzzoMagicLabConfig::ExplosionCooldown;
 	KickTimer = 0.45f;
 	SetState(EEnzzoCastState::Release);
