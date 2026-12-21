@@ -1,6 +1,8 @@
 #include "UI/EdenHUD.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Environment/EdenDestructibleStructure.h"
+#include "Environment/EdenDestructionManagerSubsystem.h"
+#include "Environment/EdenWorldEncounterSite.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -937,4 +939,37 @@ void AEdenHUD::EdenSpawnBuilding()
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	W->SpawnActor<AEdenDestructibleStructure>(AEdenDestructibleStructure::StaticClass(), SpawnLoc, P->GetActorRotation(), Params);
+}
+
+void AEdenHUD::EdenSpawnCamp()
+{
+	APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
+	UWorld* W = GetWorld();
+	if (!P || !W) { return; }
+	if (UEdenDestructionManagerSubsystem* Mgr = W->GetSubsystem<UEdenDestructionManagerSubsystem>())
+	{
+		Mgr->SpawnEncounterSiteAt(TEXT("Custom_EnemyCamp"), EEdenEncounterSiteKind::EnemyCamp, P->GetActorLocation() + P->GetActorForwardVector() * 1400.0f);
+	}
+}
+
+void AEdenHUD::EdenSpawnCave()
+{
+	APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
+	UWorld* W = GetWorld();
+	if (!P || !W) { return; }
+	if (UEdenDestructionManagerSubsystem* Mgr = W->GetSubsystem<UEdenDestructionManagerSubsystem>())
+	{
+		Mgr->SpawnEncounterSiteAt(TEXT("Custom_Cave"), EEdenEncounterSiteKind::Cave, P->GetActorLocation() + P->GetActorForwardVector() * 1400.0f);
+	}
+}
+
+void AEdenHUD::EdenSpawnDungeon()
+{
+	APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
+	UWorld* W = GetWorld();
+	if (!P || !W) { return; }
+	if (UEdenDestructionManagerSubsystem* Mgr = W->GetSubsystem<UEdenDestructionManagerSubsystem>())
+	{
+		Mgr->SpawnEncounterSiteAt(TEXT("Custom_Dungeon"), EEdenEncounterSiteKind::Dungeon, P->GetActorLocation() + P->GetActorForwardVector() * 1600.0f);
+	}
 }

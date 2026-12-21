@@ -55,6 +55,9 @@ void UEdenDestructionManagerSubsystem::Deinitialize()
 	TrackedDestroyed.Empty();
 	TrackedInstances.Empty();
 	ActiveGroundImpacts.Empty();
+	EncounterSites.Empty();
+	SpawnedEncounterSites.Empty();
+	bSeededPlayerNearbySites = false;
 	PermanentDestroyedKeys.Empty();
 	Super::Deinitialize();
 }
@@ -720,9 +723,80 @@ void UEdenDestructionManagerSubsystem::PollPlayerRegionForReset()
 	{
 		if (APawn* P = PC->GetPawn())
 		{
-			NotifyPlayerLocation(P->GetActorLocation());
+			const FVector Loc = P->GetActorLocation();
+			if (!bSeededPlayerNearbySites)
+			{
+				bSeededPlayerNearbySites = true;
+				SeedWorldEncounterSites(Loc);
+			}
+			UpdateLazyEncounterSites(Loc);
+			NotifyPlayerLocation(Loc);
 		}
 	}
+}
+
+void UEdenDestructionManagerSubsystem::SeedWorldEncounterSites(const FVector& PlayerSpawnAnchor)
+{
+	auto AddSite = [this](FName Id, const TCHAR* Name, EEdenEncounterSiteKind Kind, const FVector& Loc)
+	{
+		FEdenEncounterSiteDef Def;
+		Def.SiteId = Id;
+		Def.DisplayName = Name;
+		Def.Kind = Kind;
+		Def.WorldLocation = Loc;
+		Def.RegionRadiusCm = 2400.0f;
+		Def.bSpawned = false;
+		EncounterSites.Add(Def);
+	};
+
+	// 3 immediately explorable sites near the player's starting region (NE Enemy Camp, NW Crystal Cave, SE Ruined Dungeon)
+	AddSite(TEXT("Camp_BorderRaiders"),    TEXT("Border Raider Camp"),       EEdenEncounterSiteKind::EnemyCamp, PlayerSpawnAnchor + FVector(3200.f, 2400.f, 0.f));
+	AddSite(TEXT("Cave_GlowrootGrotto"),   TEXT("Glowroot Crystal Cave"),    EEdenEncounterSiteKind::Cave,      PlayerSpawnAnchor + FVector(-3600.f, 2800.f, 0.f));
+	AddSite(TEXT("Dungeon_AshSanctum"),    TEXT("Ashblade Ruined Sanctum"),  EEdenEncounterSiteKind::Dungeon,   PlayerSpawnAnchor + FVector(3800.f, -3400.f, 0.f));
+
+	// 6 additional wilderness sites across Eden_World_v1_3 (lazy-spawned when player explores within 85m)
+	AddSite(TEXT("Camp_WarlordVanguard"),  TEXT("Warlord Vanguard Camp"),    EEdenEncounterSiteKind::EnemyCamp, PlayerSpawnAnchor + FVector(9500.f, 6500.f, 0.f));
+	AddSite(TEXT("Camp_AshMarauders"),     TEXT("Ash Marauder Outpost"),     EEdenEncounterSiteKind::EnemyCamp, PlayerSpawnAnchor + FVector(-9200.f, -6800.f, 0.f));
+	AddSite(TEXT("Cave_FrostfangHollow"),  TEXT("Frostfang Ice Cave"),       EEdenEncounterSiteKind::Cave,      PlayerSpawnAnchor + FVector(-8400.f, 7600.f, 0.f));
+	AddSite(TEXT("Cave_ObsidianVault"),    TEXT("Obsidian Hollow Cavern"),   EEdenEncounterSiteKind::Cave,      PlayerSpawnAnchor + FVector(8800.f, -8200.f, 0.f));
+	AddSite(TEXT("Dungeon_SunkenCrypt"),   TEXT("Sunken Obsidian Dungeon"),  EEdenEncounterSiteKind::Dungeon,   PlayerSpawnAnchor + FVector(-11000.f, 2200.f, 0.f));
+	AddSite(TEXT("Dungeon_CrimsonCitadel"),TEXT("Crimson Citadel Ruins"),    EEdenEncounterSiteKind::Dungeon,   PlayerSpawnAnchor + FVector(11500.f, -1800.f, 0.f));
+}
+
+void UEdenDestructionManagerSubsystem::UpdateLazyEncounterSites(const FVector& PlayerLocation)
+{
+	constexpr float SpawnDistSq = 8500.0f * 8500.0f; // 85m streaming radius so terrain is already loaded
+	for (FEdenEncounterSiteDef& Def : EncounterSites)
+	{
+		if (Def.bSpawned) { continue; }
+		if (FVector::DistSquared2D(PlayerLocation, Def.WorldLocation) <= SpawnDistSq)
+		{
+			// Never spawn a FullDestruction site inside a Protected city/settlement
+			if (QueryPolicyAtLocation(Def.WorldLocation) == EEdenDestructionPolicy::Protected)
+			{
+				Def.bSpawned = true;
+				continue;
+			}
+			Def.bSpawned = true;
+			SpawnEncounterSiteAt(Def.SiteId, Def.Kind, Def.WorldLocation);
+		}
+	}
+}
+
+AEdenWorldEncounterSite* UEdenDestructionManagerSubsystem::SpawnEncounterSiteAt(FName SiteId, EEdenEncounterSiteKind Kind, const FVector& WorldLocation)
+{
+	UWorld* World = GetWorld();
+	if (!World) { return nullptr; }
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AEdenWorldEncounterSite* Site = World->SpawnActor<AEdenWorldEncounterSite>(AEdenWorldEncounterSite::StaticClass(), WorldLocation, FRotator::ZeroRotator, Params);
+	if (Site)
+	{
+		Site->BuildSite(SiteId, Kind);
+		SpawnedEncounterSites.Add(Site);
+	}
+	return Site;
 }
 
 void UEdenDestructionManagerSubsystem::NotifyPlayerLocation(const FVector& PlayerLocation)

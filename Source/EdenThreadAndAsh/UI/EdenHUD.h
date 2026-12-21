@@ -117,6 +117,9 @@ public:
 	UFUNCTION(Exec) void EdenDetonateExplosionNow();
 	UFUNCTION(Exec) void EdenMeleeAttack();
 	UFUNCTION(Exec) void EdenSpawnBuilding();
+	UFUNCTION(Exec) void EdenSpawnCamp();
+	UFUNCTION(Exec) void EdenSpawnCave();
+	UFUNCTION(Exec) void EdenSpawnDungeon();
 
 protected:
 	virtual void BeginPlay() override;

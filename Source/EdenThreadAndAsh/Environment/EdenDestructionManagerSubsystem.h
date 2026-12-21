@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "Environment/EdenEnvironmentTypes.h"
+#include "Environment/EdenWorldEncounterSite.h"
 #include "EdenDestructionManagerSubsystem.generated.h"
 
 class AEdenDestructionRegionVolume;
@@ -111,6 +112,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Environment|Destruction")
 	int32 GetActiveGroundImpactCount() const { return ActiveGroundImpacts.Num(); }
 
+	/** Spawns a terrain-snapped destructible Enemy Camp, Cave, or Dungeon at WorldLocation. */
+	UFUNCTION(BlueprintCallable, Category = "Environment|Encounters")
+	AEdenWorldEncounterSite* SpawnEncounterSiteAt(FName SiteId, EEdenEncounterSiteKind Kind, const FVector& WorldLocation);
+
+	UFUNCTION(BlueprintPure, Category = "Environment|Encounters")
+	int32 GetRegisteredEncounterSiteCount() const { return EncounterSites.Num(); }
+
 	/** Maximum simultaneous ground impacts kept alive (FIFO eviction preserves 60 FPS). */
 	static constexpr int32 MAX_GROUND_IMPACTS = 24;
 
@@ -120,6 +128,8 @@ public:
 
 private:
 	void SeedDefaultEdenRegions();
+	void SeedWorldEncounterSites(const FVector& PlayerSpawnAnchor);
+	void UpdateLazyEncounterSites(const FVector& PlayerLocation);
 	void PollPlayerRegionForReset();
 	FString ResolvePersistenceFilePath(const FString& OverrideFilePath) const;
 	bool IsEligibleForAutoDestruction(AActor* Actor, EEdenDestructionPolicy Policy, EEdenEnvMaterial& OutMaterial, float& OutMaxHp) const;
@@ -149,4 +159,7 @@ private:
 		EEdenDestructionResetPolicy ResetPolicy = EEdenDestructionResetPolicy::PersistUntilReload;
 	};
 	TArray<FTrackedDestroyedInstance> TrackedInstances;
+	TArray<FEdenEncounterSiteDef> EncounterSites;
+	TArray<TWeakObjectPtr<AEdenWorldEncounterSite>> SpawnedEncounterSites;
+	bool bSeededPlayerNearbySites = false;
 };
