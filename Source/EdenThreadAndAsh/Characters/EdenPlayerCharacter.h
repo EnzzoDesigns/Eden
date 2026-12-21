@@ -17,6 +17,7 @@ class UMaterialParameterCollection;
 class UDecalComponent;
 class UEnzzoMagicComponent;
 class UEdenDeerCombatComponent;
+class ACameraActor;
 
 UENUM(BlueprintType)
 enum class EEdenBlitzState : uint8
@@ -307,6 +308,12 @@ protected:
 	FVector SavedCameraSocketOffset = FVector(0.f, 65.f, 25.f);
 	float SavedCameraArmLength = 400.0f;
 	bool bHasSavedCameraBoomPose = false;
+	UPROPERTY(Transient) TObjectPtr<ACameraActor> BlitzFixedCamera;
+	FVector BlitzCamStartLoc = FVector::ZeroVector;
+	FRotator BlitzCamStartRot = FRotator::ZeroRotator;
+	FVector BlitzCamTargetLoc = FVector::ZeroVector;
+	FRotator BlitzCamTargetRot = FRotator::ZeroRotator;
+	float BlitzCamBlendAlpha = 1.0f;
 	float SavedMinGlobalTimeDilation = 0.0001f;
 	bool bSavedMinTimeDilation = false;
 	bool bInBlitzCrouchPose = false;

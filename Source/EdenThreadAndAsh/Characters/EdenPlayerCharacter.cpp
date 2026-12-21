@@ -10,6 +10,7 @@
 #include "Misc/App.h"
 #include "Input/EdenHaptics.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/CameraActor.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/WorldPartitionStreamingSourceComponent.h"
@@ -421,6 +422,18 @@ void AEdenPlayerCharacter::CancelZigZagBlitz()
 	SetBlitzCrouchPose(false);
 	SetBlitzSpeedBlur(false);
 	CustomTimeDilation = 1.0f;
+	if (APlayerController* PC = Cast<APlayerController>(Controller))
+	{
+		if (BlitzFixedCamera && PC->GetViewTarget() == BlitzFixedCamera)
+		{
+			PC->SetViewTargetWithBlend(this, 0.30f, VTBlend_Cubic);
+		}
+	}
+	if (BlitzFixedCamera)
+	{
+		BlitzFixedCamera->SetLifeSpan(0.40f);
+		BlitzFixedCamera = nullptr;
+	}
 	if (UWorld* W = GetWorld())
 	{
 		if (W->GetWorldSettings())
@@ -435,6 +448,19 @@ void AEdenPlayerCharacter::CancelZigZagBlitz()
 				UGameplayStatics::SetGlobalTimeDilation(W, 1.0f);
 			}
 		}
+	}
+	// Smoothly blend back from the fixed Blitz camera to the player camera right on finisher impact!
+	if (APlayerController* PC = Cast<APlayerController>(Controller))
+	{
+		if (BlitzFixedCamera && PC->GetViewTarget() == BlitzFixedCamera)
+		{
+			PC->SetViewTargetWithBlend(this, 0.35f, VTBlend_Cubic);
+		}
+	}
+	if (BlitzFixedCamera)
+	{
+		BlitzFixedCamera->SetLifeSpan(0.45f);
+		BlitzFixedCamera = nullptr;
 	}
 	if (bSavedCameraFOV && FollowCamera)
 	{
@@ -504,10 +530,10 @@ void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObj
 
 	if (UWorld* W = GetWorld())
 	{
-		// Priority 1: Direct crosshair sphere-sweep along camera aim ray (5500 cm range)
+		// Priority 1: Direct crosshair sphere-sweep along camera aim ray (8500 cm range for distant enemies!)
 		TArray<FHitResult> SweepHits;
 		FCollisionQueryParams SweepParams(SCENE_QUERY_STAT(ZigZagAimLock), false, this);
-		if (W->SweepMultiByChannel(SweepHits, AimOrigin, AimOrigin + AimDir * 5500.0f, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(180.0f), SweepParams))
+		if (W->SweepMultiByChannel(SweepHits, AimOrigin, AimOrigin + AimDir * 8500.0f, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(220.0f), SweepParams))
 		{
 			for (const FHitResult& H : SweepHits)
 			{
@@ -521,7 +547,7 @@ void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObj
 					if (Boss->CurrentHealth <= 0.0f) { continue; }
 				}
 				const float Dist = FVector::Dist2D(MyLoc, HitAct->GetActorLocation());
-				if (Dist >= 100.0f && Dist <= 5500.0f)
+				if (Dist >= 100.0f && Dist <= 8500.0f)
 				{
 					BestEnemy = HitAct;
 					BestDist = Dist;
@@ -546,10 +572,10 @@ void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObj
 				}
 				const FVector ToTarget3D = (P->GetActorLocation() + FVector(0.f, 0.f, 50.f)) - AimOrigin;
 				const float Dist = FVector::Dist2D(MyLoc, P->GetActorLocation());
-				if (Dist < 100.0f || Dist > 5500.0f) { continue; }
+				if (Dist < 100.0f || Dist > 8500.0f) { continue; }
 				const float AimDot = FVector::DotProduct(ToTarget3D.GetSafeNormal(), AimDir);
-				if (AimDot < 0.45f) { continue; } // Must be roughly aimed at
-				const float Score = AimDot * 1000.0f - Dist * 0.05f;
+				if (AimDot < 0.35f) { continue; } // Generous aim cone so distant enemies always lock reliably
+				const float Score = AimDot * 1000.0f - Dist * 0.03f;
 				if (Score > BestScore)
 				{
 					BestScore = Score;
@@ -568,10 +594,10 @@ void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObj
 				if (!A || A == this || !A->FindComponentByClass<UEdenDestructibleComponent>()) { continue; }
 				const FVector ToTarget3D = A->GetActorLocation() - AimOrigin;
 				const float Dist = FVector::Dist2D(MyLoc, A->GetActorLocation());
-				if (Dist < 140.0f || Dist > 4500.0f) { continue; }
+				if (Dist < 140.0f || Dist > 6500.0f) { continue; }
 				const float AimDot = FVector::DotProduct(ToTarget3D.GetSafeNormal(), AimDir);
-				if (AimDot < 0.68f) { continue; }
-				const float Score = AimDot * 1000.0f - Dist * 0.05f;
+				if (AimDot < 0.60f) { continue; }
+				const float Score = AimDot * 1000.0f - Dist * 0.03f;
 				if (Score > BestScore)
 				{
 					BestScore = Score;
@@ -590,17 +616,15 @@ void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObj
 		return;
 	}
 
-	// Open-field practice fallback: 1800 cm (~60 ft) straight along aim direction so every step covers big forward ground!
-	OutDistCm = 1800.0f;
+	// Open-field practice fallback: 1750 cm (~57 ft -> 5 steps) straight along aim direction
+	OutDistCm = 1750.0f;
 	OutTargetPos = MyLoc + AimDirFlat * OutDistCm;
 }
 
 static int32 ComputeSensibleBlitzSteps(float DistCm)
 {
-	if (DistCm < 900.0f)  { return 3; }
-	if (DistCm < 1700.0f) { return 4; }
-	if (DistCm < 2900.0f) { return 5; }
-	return 6;
+	// Proportional to distance (~350 cm / ~11.5 ft per step): closer = fewer buttons (min 2), farther = more buttons (up to 10)
+	return FMath::Clamp(FMath::RoundToInt(DistCm / 350.0f), 2, 10);
 }
 
 void AEdenPlayerCharacter::BuildZigZagWaypoints()
@@ -619,12 +643,13 @@ void AEdenPlayerCharacter::BuildZigZagWaypoints()
 	const FVector RightDir = FVector::CrossProduct(FVector::UpVector, FwdDir).GetSafeNormal();
 
 	// Always cover the full distance right up to the target's face (95 cm) regardless of how far away they are!
-	const float TravelDist = FMath::Max(200.0f, Dist2D - 95.0f);
+	const float TravelDist = FMath::Max(160.0f, Dist2D - 95.0f);
 	const FVector EndLoc = StartLoc + FwdDir * TravelDist;
-	const float LateralWidth = FMath::Clamp(TravelDist * 0.14f, 165.0f, 260.0f);
+	// Keep lateral zig-zag comfortably inside the fixed camera frame borders!
+	const float LateralWidth = FMath::Clamp(TravelDist * 0.11f, 115.0f, 200.0f);
 
 	ZigZagWaypoints.Reset();
-	const int32 Steps = FMath::Max(3, ZigZagRequiredSteps);
+	const int32 Steps = FMath::Max(2, ZigZagRequiredSteps);
 	const float CapHalf = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.0f;
 	FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(ZigZagGround), false, this);
 	if (ZigZagTargetActor.IsValid()) { TraceParams.AddIgnoredActor(ZigZagTargetActor.Get()); }
@@ -706,25 +731,56 @@ void AEdenPlayerCharacter::BeginZigZagSlowMo()
 	{
 		AEdenLightningStreakActor::SpawnBodyAuraArc(W, this, 0.28f);
 	}
-	if (FollowCamera && !bSavedCameraFOV)
+	// Spawn a FIXED, motionless elevated camera actor that smoothly eases from the low crouch view
+	// to an elevated dual-subject vantage framing BOTH player and enemy — then stays 100% STILL until Blitz ends!
+	if (APlayerController* PC = Cast<APlayerController>(Controller))
 	{
-		SavedCameraFOV = FollowCamera->FieldOfView;
-		bSavedCameraFOV = true;
-		FollowCamera->SetFieldOfView(FMath::Max(68.0f, SavedCameraFOV - 16.0f));
-	}
-	if (CameraBoom && !bHasSavedCameraLag)
-	{
-		bSavedCameraLag = CameraBoom->bEnableCameraLag;
-		SavedCameraLagSpeed = CameraBoom->CameraLagSpeed;
-		bHasSavedCameraLag = true;
-		CameraBoom->bEnableCameraLag = true;
-		CameraBoom->CameraLagSpeed = 6.5f;
-	}
-	if (CameraBoom && !bHasSavedCameraBoomPose)
-	{
-		SavedCameraSocketOffset = CameraBoom->SocketOffset;
-		SavedCameraArmLength = CameraBoom->TargetArmLength;
-		bHasSavedCameraBoomPose = true;
+		if (BlitzFixedCamera)
+		{
+			BlitzFixedCamera->Destroy();
+			BlitzFixedCamera = nullptr;
+		}
+		const FVector StartCamLoc = FollowCamera ? FollowCamera->GetComponentLocation() : (GetActorLocation() - GetActorForwardVector() * 350.f + FVector(0.f, 0.f, 60.f));
+		const FRotator StartCamRot = FollowCamera ? FollowCamera->GetComponentRotation() : PC->GetControlRotation();
+
+		FActorSpawnParameters CamParams;
+		CamParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		BlitzFixedCamera = W->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), StartCamLoc, StartCamRot, CamParams);
+		if (BlitzFixedCamera)
+		{
+			const FVector MyLoc = GetActorLocation();
+			const FVector TargetLoc = ZigZagTargetActor.IsValid() ? ZigZagTargetActor->GetActorLocation() : ZigZagTargetLocation;
+			FVector Axis = TargetLoc - MyLoc;
+			Axis.Z = 0.0f;
+			const float Dist2D = Axis.Size();
+			const FVector AxisDir = Dist2D > 10.0f ? (Axis / Dist2D) : GetActorForwardVector().GetSafeNormal2D();
+
+			const float BackDist = FMath::Clamp(460.0f + Dist2D * 0.16f, 460.0f, 820.0f);
+			const float HeightUp = FMath::Clamp(210.0f + Dist2D * 0.075f, 210.0f, 380.0f);
+			BlitzCamStartLoc = StartCamLoc;
+			BlitzCamStartRot = StartCamRot;
+			BlitzCamTargetLoc = MyLoc - AxisDir * BackDist + FVector(0.f, 0.f, HeightUp);
+			const FVector MidFocus = FMath::Lerp(MyLoc + FVector(0.f, 0.f, 55.f), TargetLoc + FVector(0.f, 0.f, 75.f), 0.50f);
+			BlitzCamTargetRot = (MidFocus - BlitzCamTargetLoc).Rotation();
+			BlitzCamTargetRot.Pitch = FMath::Clamp(BlitzCamTargetRot.Pitch, -22.0f, -10.0f);
+			BlitzCamTargetRot.Roll = 0.0f;
+			BlitzCamBlendAlpha = 0.0f;
+
+			if (UCameraComponent* FixCamComp = BlitzFixedCamera->GetCameraComponent())
+			{
+				FixCamComp->SetFieldOfView(84.0f);
+				FixCamComp->PostProcessBlendWeight = 0.85f;
+				FixCamComp->PostProcessSettings.bOverride_MotionBlurAmount = true;
+				FixCamComp->PostProcessSettings.MotionBlurAmount = 1.0f;
+				FixCamComp->PostProcessSettings.bOverride_MotionBlurMax = true;
+				FixCamComp->PostProcessSettings.MotionBlurMax = 14.0f;
+				FixCamComp->PostProcessSettings.bOverride_SceneFringeIntensity = true;
+				FixCamComp->PostProcessSettings.SceneFringeIntensity = 2.6f;
+				FixCamComp->PostProcessSettings.bOverride_VignetteIntensity = true;
+				FixCamComp->PostProcessSettings.VignetteIntensity = 0.60f;
+			}
+			PC->SetViewTarget(BlitzFixedCamera);
+		}
 	}
 
 	// Face the locked target immediately (natural physical skill — zero magic circles!)
@@ -771,6 +827,19 @@ void AEdenPlayerCharacter::BeginZigZagExecution()
 		ZigZagActiveTargetWp = ZigZagSegmentStart + GetActorForwardVector() * 140.0f;
 	}
 
+	// Smoothly blend back from the fixed Blitz camera to the player camera right on finisher impact!
+	if (APlayerController* PC = Cast<APlayerController>(Controller))
+	{
+		if (BlitzFixedCamera && PC->GetViewTarget() == BlitzFixedCamera)
+		{
+			PC->SetViewTargetWithBlend(this, 0.35f, VTBlend_Cubic);
+		}
+	}
+	if (BlitzFixedCamera)
+	{
+		BlitzFixedCamera->SetLifeSpan(0.45f);
+		BlitzFixedCamera = nullptr;
+	}
 	if (bSavedCameraFOV && FollowCamera)
 	{
 		FollowCamera->SetFieldOfView(FMath::Min(102.0f, SavedCameraFOV + 8.0f));
@@ -805,6 +874,19 @@ void AEdenPlayerCharacter::ExecuteZigZagFinisherStrike()
 			bSavedMinTimeDilation = false;
 		}
 		UGameplayStatics::SetGlobalTimeDilation(W, 1.0f);
+	}
+	// Smoothly blend back from the fixed Blitz camera to the player camera right on finisher impact!
+	if (APlayerController* PC = Cast<APlayerController>(Controller))
+	{
+		if (BlitzFixedCamera && PC->GetViewTarget() == BlitzFixedCamera)
+		{
+			PC->SetViewTargetWithBlend(this, 0.35f, VTBlend_Cubic);
+		}
+	}
+	if (BlitzFixedCamera)
+	{
+		BlitzFixedCamera->SetLifeSpan(0.45f);
+		BlitzFixedCamera = nullptr;
 	}
 	if (bSavedCameraFOV && FollowCamera)
 	{
@@ -1008,32 +1090,15 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 		}
 		SetBlitzSpeedBlur(true, bZigZagStepMoving ? 1.0f : 0.65f);
 
-		// Elevated locked dual-subject camera framing: keeps BOTH the player and the enemy clearly in frame!
-		const FVector MyLoc = GetActorLocation();
-		const FVector LiveTargetLoc = ZigZagTargetActor.IsValid() ? ZigZagTargetActor->GetActorLocation() : ZigZagTargetLocation;
-		FVector ToEnemy = LiveTargetLoc - MyLoc;
-		ToEnemy.Z = 0.0f;
-		const float DistToEnemy = ToEnemy.Size();
-
-		if (CameraBoom)
+		// Smoothly ease the fixed Blitz camera from low crouch angle -> elevated motionless frame over 0.45s real-time,
+		// then hold it 100% STILL so the player zig-zags cleanly inside the locked frame without the camera turning!
+		if (BlitzFixedCamera && BlitzCamBlendAlpha < 1.0f)
 		{
-			const float DesiredZ = FMath::Clamp(135.0f + DistToEnemy * 0.035f, 135.0f, 215.0f);
-			const float DesiredArm = FMath::Clamp(470.0f + DistToEnemy * 0.14f, 470.0f, 760.0f);
-			CameraBoom->SocketOffset = FMath::VInterpTo(CameraBoom->SocketOffset, FVector(0.f, 15.f, DesiredZ), RealDelta, 7.0f);
-			CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, DesiredArm, RealDelta, 7.0f);
-		}
-		if (APlayerController* PC = Cast<APlayerController>(Controller))
-		{
-			if (DistToEnemy > 30.0f)
-			{
-				const FVector MidFocus = FMath::Lerp(MyLoc + FVector(0.f, 0.f, 45.f), LiveTargetLoc + FVector(0.f, 0.f, 65.f), 0.45f);
-				const FVector CamEst = FollowCamera ? FollowCamera->GetComponentLocation() : (MyLoc - ToEnemy.GetSafeNormal() * 520.0f + FVector(0.f, 0.f, 180.f));
-				FRotator LookRot = (MidFocus - CamEst).Rotation();
-				// Keep angle gently elevated forward (never top-down!) so both player & enemy stay cleanly framed
-				LookRot.Pitch = FMath::Clamp(LookRot.Pitch, -22.0f, -10.0f);
-				LookRot.Roll = 0.0f;
-				PC->SetControlRotation(FMath::RInterpTo(PC->GetControlRotation(), LookRot, RealDelta, 8.0f));
-			}
+			BlitzCamBlendAlpha = FMath::Min(1.0f, BlitzCamBlendAlpha + RealDelta / 0.45f);
+			const float SmoothT = FMath::SmoothStep(0.0f, 1.0f, BlitzCamBlendAlpha);
+			const FVector CamPos = FMath::Lerp(BlitzCamStartLoc, BlitzCamTargetLoc, SmoothT);
+			const FRotator CamRot = FQuat::Slerp(BlitzCamStartRot.Quaternion(), BlitzCamTargetRot.Quaternion(), SmoothT).Rotator();
+			BlitzFixedCamera->SetActorLocationAndRotation(CamPos, CamRot);
 		}
 
 		// Smoothly glide the character along the current slow-motion Forward-Left / Forward-Right dash leg

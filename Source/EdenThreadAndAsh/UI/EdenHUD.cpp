@@ -1074,8 +1074,8 @@ void AEdenHUD::DrawHUD()
 		DrawRect(FLinearColor(0.98f, 0.80f, 0.14f, 0.75f), 0.0f, 26.0f, Canvas->SizeX, 2.0f);
 		DrawRect(FLinearColor(0.98f, 0.80f, 0.14f, 0.75f), 0.0f, Canvas->SizeY - 28.0f, Canvas->SizeX, 2.0f);
 
-		const float PillW = 58.0f;
-		const float PillGap = 10.0f;
+		const float PillW = (S.RequiredSteps > 8) ? 46.0f : 58.0f;
+		const float PillGap = (S.RequiredSteps > 8) ? 7.0f : 10.0f;
 		const float PillsTotalW = S.RequiredSteps * PillW + FMath::Max(0, S.RequiredSteps - 1) * PillGap;
 		const float PanelW = FMath::Max(460.0f, PillsTotalW + 64.0f);
 		const float PanelH = 164.0f;
