@@ -2,6 +2,11 @@
 #include "Magic/EnzzoMagicComponent.h"
 #include "Magic/EdenMagicVfxActor.h"
 #include "Weapons/EdenDeerCombatComponent.h"
+#include "Environment/EdenDestructionManagerSubsystem.h"
+#include "Environment/EdenDestructibleComponent.h"
+#include "EngineUtils.h"
+#include "GameFramework/WorldSettings.h"
+#include "Animation/AnimMontage.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -177,6 +182,12 @@ float AEdenPlayerCharacter::PlayAnimMontage(UAnimMontage* AnimMontage, float InP
 	return Super::PlayAnimMontage(AnimMontage, InPlayRate, StartSectionName);
 }
 
+void AEdenPlayerCharacter::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	CancelZigZagBlitz();
+	Super::EndPlay(EndPlayReason);
+}
+
 void AEdenPlayerCharacter::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
@@ -195,8 +206,10 @@ void AEdenPlayerCharacter::Tick(float DeltaTime)
 		}
 	}
 
-	// Stamina regeneration
-	if (!bIsDodging && CurrentStamina < MaxStamina)
+	UpdateZigZagBlitz(DeltaTime);
+
+	// Stamina regeneration (paused during dodge, charging, slow-mo, or executing blitz)
+	if (!bIsDodging && BlitzState == EEdenBlitzState::Idle && CurrentStamina < MaxStamina)
 	{
 		CurrentStamina = FMath::Min(MaxStamina, CurrentStamina + (StaminaRegenRate * DeltaTime));
 	}
@@ -231,7 +244,9 @@ void AEdenPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		}
 		if (DodgeAction)
 		{
-			EnhancedInputComponent->BindAction(DodgeAction, ETriggerEvent::Started, this, &AEdenPlayerCharacter::PerformDodge);
+			EnhancedInputComponent->BindAction(DodgeAction, ETriggerEvent::Started, this, &AEdenPlayerCharacter::HandleBlitzDashPressed);
+			EnhancedInputComponent->BindAction(DodgeAction, ETriggerEvent::Completed, this, &AEdenPlayerCharacter::HandleBlitzDashReleased);
+			EnhancedInputComponent->BindAction(DodgeAction, ETriggerEvent::Canceled, this, &AEdenPlayerCharacter::HandleBlitzDashReleased);
 		}
 		if (AbilityXAction)
 		{
@@ -264,6 +279,9 @@ void AEdenPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		PlayerInputComponent->BindKey(EKeys::SpaceBar, IE_Pressed, this, &AEdenPlayerCharacter::HandleJumpPressed);
 		PlayerInputComponent->BindKey(EKeys::SpaceBar, IE_Released, this, &AEdenPlayerCharacter::HandleJumpReleased);
 		PlayerInputComponent->BindKey(EKeys::Gamepad_FaceButton_Right, IE_Pressed, this, &AEdenPlayerCharacter::HandleBlitzDashPressed);
+		PlayerInputComponent->BindKey(EKeys::Gamepad_FaceButton_Right, IE_Released, this, &AEdenPlayerCharacter::HandleBlitzDashReleased);
+		PlayerInputComponent->BindKey(EKeys::C, IE_Pressed, this, &AEdenPlayerCharacter::HandleBlitzDashPressed);
+		PlayerInputComponent->BindKey(EKeys::C, IE_Released, this, &AEdenPlayerCharacter::HandleBlitzDashReleased);
 		PlayerInputComponent->BindKey(EKeys::Gamepad_FaceButton_Left, IE_Pressed, this, &AEdenPlayerCharacter::HandleFaceXPressed);
 		PlayerInputComponent->BindKey(EKeys::Gamepad_FaceButton_Left, IE_Released, this, &AEdenPlayerCharacter::HandleFaceXReleased);
 		PlayerInputComponent->BindKey(EKeys::Gamepad_FaceButton_Top, IE_Pressed, this, &AEdenPlayerCharacter::HandleFaceYPressed);
@@ -273,7 +291,7 @@ void AEdenPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 
 void AEdenPlayerCharacter::HandleJumpPressed()
 {
-	if (bIsDodging) { return; }
+	if (bIsDodging || BlitzState != EEdenBlitzState::Idle) { return; }
 	Jump();
 }
 
@@ -284,12 +302,523 @@ void AEdenPlayerCharacter::HandleJumpReleased()
 
 void AEdenPlayerCharacter::HandleBlitzDashPressed()
 {
-	// Ignore B button while game is paused in the Warden Menu (B closes the menu)
 	if (const APlayerController* PC = Cast<APlayerController>(Controller))
 	{
 		if (PC->IsPaused()) { return; }
 	}
-	PerformDodge();
+	if (bHoldingBlitzButton || BlitzState == EEdenBlitzState::SlowMoInput || BlitzState == EEdenBlitzState::Executing)
+	{
+		return;
+	}
+	bHoldingBlitzButton = true;
+	BlitzHoldElapsed = 0.0f;
+	BlitzChargeElapsed = 0.0f;
+}
+
+void AEdenPlayerCharacter::HandleBlitzDashReleased()
+{
+	if (!bHoldingBlitzButton) { return; }
+	bHoldingBlitzButton = false;
+
+	if (BlitzState == EEdenBlitzState::Idle)
+	{
+		// Short tap of B / C -> normal directional Blitz Dash!
+		PerformDodge();
+	}
+	else if (BlitzState == EEdenBlitzState::Charging)
+	{
+		const float HeldTotal = BlitzHoldElapsed;
+		CancelZigZagBlitz();
+		// If released very quickly right at the threshold, still grant a snappy normal dash
+		if (HeldTotal < 0.36f)
+		{
+			PerformDodge();
+		}
+	}
+	// Note: releasing B during SlowMoInput does NOT cancel the slow-mo QTE so the player can freely input Left/Right!
+}
+
+FEdenZigZagBlitzHudState AEdenPlayerCharacter::GetZigZagBlitzHudState() const
+{
+	FEdenZigZagBlitzHudState Out;
+	Out.State = BlitzState;
+	Out.ChargeProgress = FMath::Clamp(BlitzChargeElapsed / 0.50f, 0.0f, 1.0f);
+	Out.RequiredSteps = ZigZagRequiredSteps;
+	Out.CompletedSteps = ZigZagCompletedSteps;
+	Out.ExpectedDirection = (ZigZagCompletedSteps % 2 == 0) ? -1 : 1;
+	Out.SlowMoTimeRemaining = SlowMoRealTimeRemaining;
+	Out.SlowMoTimeMax = FMath::Max(0.1f, SlowMoRealTimeMax);
+	Out.TargetDistanceCm = ZigZagTargetDistanceCm;
+	Out.bHasEnemyTarget = ZigZagTargetActor.IsValid();
+	Out.LowStaminaBannerRemaining = LowStaminaBannerRemaining;
+	return Out;
+}
+
+void AEdenPlayerCharacter::CancelZigZagBlitz()
+{
+	if (UWorld* W = GetWorld())
+	{
+		if (W->GetWorldSettings() && !FMath::IsNearlyEqual(W->GetWorldSettings()->TimeDilation, 1.0f, 0.01f))
+		{
+			UGameplayStatics::SetGlobalTimeDilation(W, 1.0f);
+		}
+	}
+	if (BlitzState != EEdenBlitzState::Idle)
+	{
+		if (UCharacterMovementComponent* Move = GetCharacterMovement())
+		{
+			Move->MaxWalkSpeed = 500.0f;
+			Move->GravityScale = SavedGravityScale > 0.05f ? SavedGravityScale : 1.0f;
+			Move->GroundFriction = SavedGroundFriction > 0.5f ? SavedGroundFriction : 8.0f;
+		}
+	}
+	BlitzState = EEdenBlitzState::Idle;
+	bIsDodging = false;
+	BlitzHoldElapsed = 0.0f;
+	BlitzChargeElapsed = 0.0f;
+	SlowMoRealTimeRemaining = 0.0f;
+	ZigZagRequiredSteps = 0;
+	ZigZagCompletedSteps = 0;
+	ZigZagLastInputSide = 0;
+	ZigZagWaypoints.Reset();
+	ZigZagWaypointIndex = 0;
+	ZigZagTargetActor.Reset();
+}
+
+void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObjectPtr<AActor>& OutTargetActor, float& OutDistCm) const
+{
+	OutTargetActor.Reset();
+	const FVector MyLoc = GetActorLocation();
+	const FRotator YawRot = Controller ? FRotator(0.f, Controller->GetControlRotation().Yaw, 0.f) : FRotator(0.f, GetActorRotation().Yaw, 0.f);
+	const FVector CamFwd = FRotationMatrix(YawRot).GetUnitAxis(EAxis::X);
+
+	AActor* BestEnemy = nullptr;
+	float BestScore = MAX_FLT;
+	float BestDist = 0.0f;
+
+	if (UWorld* W = GetWorld())
+	{
+		// Priority 1: Live Bosses & non-player Enemy Pawns within 3000 cm ahead
+		for (TActorIterator<APawn> It(W); It; ++It)
+		{
+			APawn* P = *It;
+			if (!P || P == this || P->IsA(AEdenPlayerCharacter::StaticClass()) || P->IsActorBeingDestroyed())
+			{
+				continue;
+			}
+			if (const AEdenBossCharacter* Boss = Cast<AEdenBossCharacter>(P))
+			{
+				if (Boss->CurrentHealth <= 0.0f) { continue; }
+			}
+			const FVector ToTarget = P->GetActorLocation() - MyLoc;
+			const float Dist = ToTarget.Size2D();
+			if (Dist < 120.0f || Dist > 3000.0f) { continue; }
+			const float Dot = FVector::DotProduct(ToTarget.GetSafeNormal2D(), CamFwd);
+			if (Dot < 0.15f) { continue; } // Prefer enemies in front of camera
+			const float Score = Dist * (1.5f - Dot * 0.5f);
+			if (Score < BestScore)
+			{
+				BestScore = Score;
+				BestEnemy = P;
+				BestDist = Dist;
+			}
+		}
+
+		// Priority 2: Destructible structures / camp targets if no enemy pawn nearby
+		if (!BestEnemy)
+		{
+			for (TActorIterator<AActor> It(W); It; ++It)
+			{
+				AActor* A = *It;
+				if (!A || A == this || !A->FindComponentByClass<UEdenDestructibleComponent>()) { continue; }
+				const FVector ToTarget = A->GetActorLocation() - MyLoc;
+				const float Dist = ToTarget.Size2D();
+				if (Dist < 160.0f || Dist > 2400.0f) { continue; }
+				const float Dot = FVector::DotProduct(ToTarget.GetSafeNormal2D(), CamFwd);
+				if (Dot < 0.35f) { continue; }
+				const float Score = Dist * (1.5f - Dot * 0.5f);
+				if (Score < BestScore)
+				{
+					BestScore = Score;
+					BestEnemy = A;
+					BestDist = Dist;
+				}
+			}
+		}
+	}
+
+	if (BestEnemy)
+	{
+		OutTargetActor = BestEnemy;
+		OutTargetPos = BestEnemy->GetActorLocation();
+		OutDistCm = BestDist;
+		return;
+	}
+
+	// Fallback: 1050 cm (~34 ft -> ~8-10 steps capped cleanly) straight ahead so player can test anywhere!
+	OutDistCm = 630.0f; // 6 steps (L-R-L-R-L-R) when practicing in open terrain
+	OutTargetPos = MyLoc + CamFwd * OutDistCm;
+}
+
+void AEdenPlayerCharacter::BeginZigZagSlowMo()
+{
+	UWorld* W = GetWorld();
+	if (!W) { CancelZigZagBlitz(); return; }
+
+	// Re-lock target right as slow-mo engages
+	FindZigZagBlitzTarget(ZigZagTargetLocation, ZigZagTargetActor, ZigZagTargetDistanceCm);
+	ZigZagRequiredSteps = FMath::Clamp(FMath::RoundToInt(ZigZagTargetDistanceCm / FMath::Max(40.0f, ZigZagStepDistanceCm)), 2, 8);
+	ZigZagCompletedSteps = 0;
+	ZigZagLastInputSide = 0;
+
+	BlitzState = EEdenBlitzState::SlowMoInput;
+	SlowMoRealTimeMax = FMath::Clamp(1.8f + ZigZagRequiredSteps * 0.45f, 2.6f, 5.4f);
+	SlowMoRealTimeRemaining = SlowMoRealTimeMax;
+
+	// Dramatic anime slow-motion time dilation!
+	UGameplayStatics::SetGlobalTimeDilation(W, 0.22f);
+
+	// Golden lightning surge around the character signaling QTE start
+	AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::WindGustRings, GetActorLocation(), GetActorForwardVector(), 260.0f);
+	AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::FireboltBurst, GetActorLocation() + FVector(0.f, 0.f, 40.f), GetActorForwardVector(), 160.0f);
+}
+
+void AEdenPlayerCharacter::BeginZigZagExecution()
+{
+	UWorld* W = GetWorld();
+	if (!W) { CancelZigZagBlitz(); return; }
+
+	// Restore normal time immediately for blazing-fast anime lightning execution!
+	UGameplayStatics::SetGlobalTimeDilation(W, 1.0f);
+
+	// Heavy stamina cost so Zig-Zag Blitz cannot be spammed
+	CurrentStamina = FMath::Max(0.0f, CurrentStamina - ZigZagBlitzStaminaCost);
+	bIsDodging = true;
+	bIsAiming = false;
+	BlitzState = EEdenBlitzState::Executing;
+
+	if (ZigZagTargetActor.IsValid())
+	{
+		ZigZagTargetLocation = ZigZagTargetActor->GetActorLocation();
+	}
+
+	const FVector StartLoc = GetActorLocation();
+	FVector ToTarget = ZigZagTargetLocation - StartLoc;
+	ToTarget.Z = 0.0f;
+	const float Dist2D = ToTarget.Size();
+	const FVector FwdDir = Dist2D > 10.0f ? (ToTarget / Dist2D) : GetActorForwardVector().GetSafeNormal2D();
+	const FVector RightDir = FVector::CrossProduct(FVector::UpVector, FwdDir).GetSafeNormal();
+
+	// Stop right in front of the enemy (105 cm) for the devastating sword/dagger strike
+	const float TravelDist = FMath::Max(120.0f, Dist2D - 105.0f);
+	const FVector EndLoc = StartLoc + FwdDir * TravelDist;
+
+	ZigZagWaypoints.Reset();
+	const int32 Steps = FMath::Max(2, ZigZagRequiredSteps);
+	FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(ZigZagGround), false, this);
+
+	for (int32 i = 0; i < Steps; ++i)
+	{
+		const float Alpha = static_cast<float>(i + 1) / static_cast<float>(Steps + 1);
+		const float SideSign = (i % 2 == 0) ? -1.0f : 1.0f; // Left, Right, Left, Right...
+		FVector Point = FMath::Lerp(StartLoc, EndLoc, Alpha) + RightDir * (SideSign * 140.0f);
+
+		FHitResult Hit;
+		if (W->LineTraceSingleByChannel(Hit, Point + FVector(0, 0, 350.f), Point - FVector(0, 0, 500.f), ECC_Visibility, TraceParams))
+		{
+			Point.Z = Hit.ImpactPoint.Z + 92.0f;
+		}
+		else
+		{
+			Point.Z = StartLoc.Z;
+		}
+		ZigZagWaypoints.Add(Point);
+	}
+
+	// Final strike position right in front of target
+	FVector FinalPoint = EndLoc;
+	{
+		FHitResult Hit;
+		if (W->LineTraceSingleByChannel(Hit, FinalPoint + FVector(0, 0, 350.f), FinalPoint - FVector(0, 0, 500.f), ECC_Visibility, TraceParams))
+		{
+			FinalPoint.Z = Hit.ImpactPoint.Z + 92.0f;
+		}
+		else
+		{
+			FinalPoint.Z = StartLoc.Z;
+		}
+	}
+	ZigZagWaypoints.Add(FinalPoint);
+
+	ZigZagWaypointIndex = 0;
+	ZigZagSegmentStart = StartLoc;
+	ZigZagSegmentAlpha = 0.0f;
+
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		SavedGravityScale = Move->GravityScale;
+		SavedGroundFriction = Move->GroundFriction;
+		Move->StopMovementImmediately();
+		Move->GravityScale = 0.0f;
+	}
+
+	// Initial thunderclap launch flash
+	AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::WindGustRings, StartLoc, FwdDir, 300.0f);
+	AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::FireboltBurst, StartLoc, FwdDir, 180.0f);
+}
+
+void AEdenPlayerCharacter::ExecuteZigZagFinisherStrike()
+{
+	UWorld* W = GetWorld();
+	const FVector StrikeOrigin = GetActorLocation();
+	FVector StrikeDir = GetActorForwardVector();
+	if (ZigZagTargetActor.IsValid())
+	{
+		FVector ToT = ZigZagTargetActor->GetActorLocation() - StrikeOrigin;
+		ToT.Z = 0.0f;
+		if (!ToT.IsNearlyZero())
+		{
+			StrikeDir = ToT.GetSafeNormal();
+			SetActorRotation(StrikeDir.Rotation());
+		}
+	}
+
+	// Play heavy Sword / Dagger Charged Attack montage (native SK_Mannequin)
+	if (UAnimMontage* HeavyMontage = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Combat/AM_Mannequin_ChargedAttack.AM_Mannequin_ChargedAttack")))
+	{
+		PlayAnimMontage(HeavyMontage, 1.35f);
+	}
+	else if (DeerCombatComponent && !bCanUseMagic)
+	{
+		DeerCombatComponent->PerformMeleeStrike();
+	}
+
+	const FVector ImpactPoint = StrikeOrigin + StrikeDir * 130.0f;
+	const float FinisherDamage = 165.0f + ZigZagRequiredSteps * 15.0f;
+	const float CleaveRadius = 340.0f;
+
+	if (W)
+	{
+		// Dramatic thunderclap / golden slash impact burst
+		AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::MeleeSlashArc, ImpactPoint, StrikeDir, 320.0f, FLinearColor(1.0f, 0.86f, 0.16f, 1.0f));
+		AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::WindGustRings, ImpactPoint, StrikeDir, 360.0f, FLinearColor(1.0f, 0.90f, 0.30f, 1.0f));
+
+		// Apply heavy damage + boss stagger to all enemies in cleave radius
+		TArray<AActor*> HitActors;
+		TArray<TEnumAsByte<EObjectTypeQuery>> ObjTypes;
+		ObjTypes.Add(UEngineTypes::ConvertToObjectType(ECC_Pawn));
+		UKismetSystemLibrary::SphereOverlapActors(W, ImpactPoint, CleaveRadius, ObjTypes, APawn::StaticClass(), TArray<AActor*>{ this }, HitActors);
+
+		if (ZigZagTargetActor.IsValid() && !HitActors.Contains(ZigZagTargetActor.Get()))
+		{
+			HitActors.Add(ZigZagTargetActor.Get());
+		}
+
+		for (AActor* Target : HitActors)
+		{
+			if (!Target || Target == this || Target->IsA(AEdenPlayerCharacter::StaticClass())) { continue; }
+			UGameplayStatics::ApplyDamage(Target, FinisherDamage, GetController(), this, nullptr);
+			if (AEdenBossCharacter* Boss = Cast<AEdenBossCharacter>(Target))
+			{
+				Boss->ApplyStaggerDamage(65.0f);
+			}
+			if (ACharacter* EnemyChar = Cast<ACharacter>(Target))
+			{
+				EnemyChar->LaunchCharacter(StrikeDir * 680.0f + FVector(0.f, 0.f, 220.f), true, true);
+			}
+		}
+
+		// Route environmental destruction impact cleanly through Destruction Manager
+		if (UEdenDestructionManagerSubsystem* DestMgr = W->GetSubsystem<UEdenDestructionManagerSubsystem>())
+		{
+			FEdenEnvDamageEvent EnvEvt;
+			EnvEvt.Channel = EEdenDamageChannel::Lightning;
+			EnvEvt.RawAmount = FinisherDamage;
+			EnvEvt.Origin = ImpactPoint;
+			EnvEvt.Direction = StrikeDir;
+			EnvEvt.ImpulseCm = 1200.0f;
+			EnvEvt.bCanSlice = true;
+			EnvEvt.CutTier = 2;
+			EnvEvt.InstigatorController = GetController();
+			EnvEvt.DamageCauser = this;
+
+			if (ZigZagTargetActor.IsValid())
+			{
+				DestMgr->ApplyMagicOrWeaponImpact(ZigZagTargetActor.Get(), EnvEvt);
+			}
+			DestMgr->ApplyRadialInstancedDestruction(ImpactPoint, CleaveRadius, EnvEvt);
+			DestMgr->ApplyGroundImpact(ImpactPoint, EEdenGroundImpactKind::LightningBurn, 220.0f);
+		}
+	}
+
+	// Cleanly restore movement & state
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->GravityScale = SavedGravityScale > 0.05f ? SavedGravityScale : 1.0f;
+		Move->GroundFriction = SavedGroundFriction > 0.5f ? SavedGroundFriction : 8.0f;
+		Move->MaxWalkSpeed = 500.0f;
+	}
+	BlitzState = EEdenBlitzState::Idle;
+	bIsDodging = false;
+	ZigZagWaypoints.Reset();
+	ZigZagWaypointIndex = 0;
+	ZigZagTargetActor.Reset();
+}
+
+void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
+{
+	UWorld* W = GetWorld();
+	const float TimeDilation = (W && W->GetWorldSettings()) ? FMath::Max(0.01f, W->GetWorldSettings()->TimeDilation) : 1.0f;
+	const float RealDelta = DeltaTime / TimeDilation;
+
+	if (LowStaminaBannerRemaining > 0.0f)
+	{
+		LowStaminaBannerRemaining = FMath::Max(0.0f, LowStaminaBannerRemaining - RealDelta);
+	}
+
+	// 1) Waiting to transition from Tap -> Hold Charge
+	if (bHoldingBlitzButton && BlitzState == EEdenBlitzState::Idle)
+	{
+		BlitzHoldElapsed += RealDelta;
+		if (BlitzHoldElapsed >= 0.25f)
+		{
+			if (CurrentStamina < ZigZagBlitzStaminaCost)
+			{
+				bHoldingBlitzButton = false;
+				LowStaminaBannerRemaining = 1.6f;
+				return;
+			}
+			if (MagicComponent) { MagicComponent->InterruptCast(); }
+			BlitzState = EEdenBlitzState::Charging;
+			BlitzChargeElapsed = 0.0f;
+			bIsAiming = false;
+			if (UCharacterMovementComponent* Move = GetCharacterMovement())
+			{
+				Move->MaxWalkSpeed = 160.0f;
+			}
+			if (W)
+			{
+				AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::WindGustRings, GetActorLocation(), GetActorForwardVector(), 160.0f);
+			}
+		}
+		return;
+	}
+
+	// 2) Charging phase (0.50s to reach full charge -> triggers Slow-Mo QTE!)
+	if (BlitzState == EEdenBlitzState::Charging)
+	{
+		if (!bHoldingBlitzButton)
+		{
+			CancelZigZagBlitz();
+			return;
+		}
+		BlitzChargeElapsed += RealDelta;
+		FindZigZagBlitzTarget(ZigZagTargetLocation, ZigZagTargetActor, ZigZagTargetDistanceCm);
+		ZigZagRequiredSteps = FMath::Clamp(FMath::RoundToInt(ZigZagTargetDistanceCm / FMath::Max(40.0f, ZigZagStepDistanceCm)), 2, 8);
+
+		if (BlitzChargeElapsed >= 0.50f)
+		{
+			BeginZigZagSlowMo();
+		}
+		return;
+	}
+
+	// 3) Slow-Motion Left/Right Combination Input Window
+	if (BlitzState == EEdenBlitzState::SlowMoInput)
+	{
+		SlowMoRealTimeRemaining -= RealDelta;
+		if (SlowMoRealTimeRemaining <= 0.0f)
+		{
+			// Timed out before completing the combo -> restore time & apply small stamina penalty
+			CurrentStamina = FMath::Max(0.0f, CurrentStamina - 15.0f);
+			CancelZigZagBlitz();
+			return;
+		}
+
+		int32 CurrentSide = 0; // -1 = Left, +1 = Right, 0 = Neutral
+		if (const APlayerController* PC = Cast<APlayerController>(Controller))
+		{
+			float StickX = 0.0f, StickY = 0.0f;
+			PC->GetInputAnalogStickState(EControllerAnalogStick::CAS_LeftStick, StickX, StickY);
+			if (StickX < -0.52f || PC->IsInputKeyDown(EKeys::Gamepad_DPad_Left) || PC->IsInputKeyDown(EKeys::A) || PC->IsInputKeyDown(EKeys::Left))
+			{
+				CurrentSide = -1;
+			}
+			else if (StickX > 0.52f || PC->IsInputKeyDown(EKeys::Gamepad_DPad_Right) || PC->IsInputKeyDown(EKeys::D) || PC->IsInputKeyDown(EKeys::Right))
+			{
+				CurrentSide = 1;
+			}
+			else if (FMath::Abs(StickX) < 0.24f)
+			{
+				ZigZagLastInputSide = 0;
+			}
+		}
+
+		const int32 ExpectedDir = (ZigZagCompletedSteps % 2 == 0) ? -1 : 1;
+		if (CurrentSide != 0 && CurrentSide != ZigZagLastInputSide)
+		{
+			ZigZagLastInputSide = CurrentSide;
+			if (CurrentSide == ExpectedDir)
+			{
+				++ZigZagCompletedSteps;
+				if (W)
+				{
+					const FVector SparkOff = GetActorRightVector() * (CurrentSide * 55.0f) + FVector(0.f, 0.f, 40.f);
+					AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::FireboltBurst, GetActorLocation() + SparkOff, GetActorForwardVector(), 110.0f);
+				}
+				if (ZigZagCompletedSteps >= ZigZagRequiredSteps)
+				{
+					BeginZigZagExecution();
+				}
+			}
+		}
+		return;
+	}
+
+	// 4) Blazing-fast Lightning Zig-Zag Dash Execution (NO barrel roll!)
+	if (BlitzState == EEdenBlitzState::Executing)
+	{
+		if (ZigZagWaypointIndex >= ZigZagWaypoints.Num())
+		{
+			ExecuteZigZagFinisherStrike();
+			return;
+		}
+
+		// Each zig-zag leg takes 0.06s -> lightning-fast anime flash!
+		const float SegmentDuration = 0.06f;
+		ZigZagSegmentAlpha += DeltaTime / SegmentDuration;
+
+		const FVector& TargetWp = ZigZagWaypoints[ZigZagWaypointIndex];
+		FVector SegDir = (TargetWp - ZigZagSegmentStart);
+		SegDir.Z = 0.0f;
+		if (!SegDir.IsNearlyZero())
+		{
+			SetActorRotation(SegDir.GetSafeNormal().Rotation());
+		}
+
+		const float ClampedAlpha = FMath::Clamp(ZigZagSegmentAlpha, 0.0f, 1.0f);
+		const FVector NewLoc = FMath::Lerp(ZigZagSegmentStart, TargetWp, ClampedAlpha);
+		SetActorLocation(NewLoc, true);
+
+		if (ZigZagSegmentAlpha >= 1.0f)
+		{
+			// Corner lightning flash + wind ring at every zig-zag turn!
+			if (W)
+			{
+				const FVector Dir = SegDir.IsNearlyZero() ? GetActorForwardVector() : SegDir.GetSafeNormal();
+				AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::WindGustRings, NewLoc, -Dir, 220.0f);
+				AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::FireboltBurst, NewLoc, Dir, 145.0f);
+			}
+			ZigZagSegmentStart = GetActorLocation();
+			ZigZagSegmentAlpha = 0.0f;
+			++ZigZagWaypointIndex;
+
+			if (ZigZagWaypointIndex >= ZigZagWaypoints.Num())
+			{
+				ExecuteZigZagFinisherStrike();
+			}
+		}
+	}
 }
 
 void AEdenPlayerCharacter::HandleFaceXPressed()
@@ -395,7 +924,7 @@ void AEdenPlayerCharacter::HandleFaceYReleased()
 
 void AEdenPlayerCharacter::Move(const FInputActionValue& Value)
 {
-	if (bIsDodging) return;
+	if (bIsDodging || BlitzState == EEdenBlitzState::SlowMoInput || BlitzState == EEdenBlitzState::Executing) return;
 
 	FVector2D MovementVector = Value.Get<FVector2D>();
 

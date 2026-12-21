@@ -5,6 +5,7 @@
 #include "Environment/EdenWorldEncounterSite.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
+#include "Engine/Canvas.h"
 #include "Engine/GameViewportClient.h"
 
 #include "Blueprint/UserWidget.h"
@@ -729,6 +730,7 @@ void AEdenHUD::HandleDPadLeft()
 	APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
 	if (!P) { return; }
 	const AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(P);
+	if (Hero && Hero->IsZigZagBlitzSlowMoActive()) { return; }
 	if (P->IsA(AEdenOwlMageCharacter::StaticClass()) || (Hero && Hero->bCanUseMagic))
 	{
 		if (UEnzzoMagicComponent* M = P->FindComponentByClass<UEnzzoMagicComponent>())
@@ -748,6 +750,7 @@ void AEdenHUD::HandleDPadRight()
 	APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
 	if (!P) { return; }
 	const AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(P);
+	if (Hero && Hero->IsZigZagBlitzSlowMoActive()) { return; }
 	if (P->IsA(AEdenOwlMageCharacter::StaticClass()) || (Hero && Hero->bCanUseMagic))
 	{
 		if (UEnzzoMagicComponent* M = P->FindComponentByClass<UEnzzoMagicComponent>())
@@ -790,11 +793,7 @@ void AEdenHUD::HandleBarActionInput(EEdenBarAction Action)
 
 	if (Action == EEdenBarAction::Dash)
 	{
-		// Gamepad B is already bound directly in AEdenPlayerCharacter::HandleBlitzDashPressed; only handle keyboard/mouse taps here
-		if (!bIsGamepad)
-		{
-			Hero->PerformDodge();
-		}
+		// Gamepad B and keyboard C are bound directly with Tap-vs-Hold in AEdenPlayerCharacter::HandleBlitzDashPressed/Released
 		return;
 	}
 	if (Action == EEdenBarAction::Vessel)
@@ -985,5 +984,120 @@ void AEdenHUD::EdenSpawnDungeon()
 	if (UEdenDestructionManagerSubsystem* Mgr = W->GetSubsystem<UEdenDestructionManagerSubsystem>())
 	{
 		Mgr->SpawnEncounterSiteAt(TEXT("Custom_Dungeon"), EEdenEncounterSiteKind::Dungeon, P->GetActorLocation() + P->GetActorForwardVector() * 1600.0f);
+	}
+}
+
+void AEdenHUD::DrawHUD()
+{
+	Super::DrawHUD();
+
+	if (!Canvas || !PlayerOwner) { return; }
+	const AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(PlayerOwner->GetPawn());
+	if (!Hero) { return; }
+
+	const FEdenZigZagBlitzHudState S = Hero->GetZigZagBlitzHudState();
+	UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
+	UFont* LargeFont = GEngine ? GEngine->GetLargeFont() : Font;
+	const float CX = Canvas->SizeX * 0.5f;
+	const float CY = Canvas->SizeY * 0.30f;
+
+	// 1) Low stamina notice
+	if (S.LowStaminaBannerRemaining > 0.0f && S.State == EEdenBlitzState::Idle)
+	{
+		const float W = 440.0f, H = 42.0f;
+		DrawRect(FLinearColor(0.18f, 0.03f, 0.03f, 0.85f), CX - W * 0.5f, CY - H * 0.5f, W, H);
+		DrawText(FString::Printf(TEXT("NOT ENOUGH STAMINA  (ZIG-ZAG BLITZ NEEDS %.0f STAMINA)"), Hero->ZigZagBlitzStaminaCost),
+			FLinearColor(1.0f, 0.35f, 0.25f, 1.0f), CX - 205.0f, CY - 10.0f, Font, 1.15f);
+		return;
+	}
+
+	// 2) Hold-B Charging Bar
+	if (S.State == EEdenBlitzState::Charging)
+	{
+		const float W = 380.0f, H = 76.0f;
+		const float X = CX - W * 0.5f, Y = CY - H * 0.5f;
+		DrawRect(FLinearColor(0.04f, 0.04f, 0.07f, 0.86f), X, Y, W, H);
+		DrawRect(FLinearColor(0.95f, 0.78f, 0.18f, 0.90f), X, Y, W, 3.0f);
+		DrawRect(FLinearColor(0.95f, 0.78f, 0.18f, 0.90f), X, Y + H - 3.0f, W, 3.0f);
+
+		const float DistFeet = S.TargetDistanceCm / 30.48f;
+		const FString Title = FString::Printf(TEXT("CHARGING ZIG-ZAG BLITZ...   (%d STEPS • %.0f FT)"), S.RequiredSteps, DistFeet);
+		DrawText(Title, FLinearColor(1.0f, 0.90f, 0.35f, 1.0f), X + 18.0f, Y + 12.0f, Font, 1.15f);
+
+		const float BarW = W - 36.0f, BarH = 16.0f;
+		DrawRect(FLinearColor(0.14f, 0.14f, 0.18f, 1.0f), X + 18.0f, Y + 44.0f, BarW, BarH);
+		DrawRect(FLinearColor(1.0f, 0.82f, 0.12f, 1.0f), X + 18.0f, Y + 44.0f, BarW * FMath::Clamp(S.ChargeProgress, 0.0f, 1.0f), BarH);
+		return;
+	}
+
+	// 3) Slow-Motion Left / Right Combination Prompt
+	if (S.State == EEdenBlitzState::SlowMoInput && S.RequiredSteps > 0)
+	{
+		// Subtle anime slow-mo golden vignette borders
+		DrawRect(FLinearColor(0.98f, 0.80f, 0.14f, 0.10f), 0.0f, 0.0f, Canvas->SizeX, 18.0f);
+		DrawRect(FLinearColor(0.98f, 0.80f, 0.14f, 0.10f), 0.0f, Canvas->SizeY - 18.0f, Canvas->SizeX, 18.0f);
+
+		const float PillW = 58.0f;
+		const float PillGap = 10.0f;
+		const float PillsTotalW = S.RequiredSteps * PillW + FMath::Max(0, S.RequiredSteps - 1) * PillGap;
+		const float PanelW = FMath::Max(460.0f, PillsTotalW + 64.0f);
+		const float PanelH = 164.0f;
+		const float X = CX - PanelW * 0.5f;
+		const float Y = CY - PanelH * 0.5f;
+
+		// Dark panel with glowing gold thunder frame
+		DrawRect(FLinearColor(0.03f, 0.03f, 0.06f, 0.90f), X, Y, PanelW, PanelH);
+		DrawRect(FLinearColor(1.0f, 0.84f, 0.18f, 0.95f), X, Y, PanelW, 4.0f);
+		DrawRect(FLinearColor(1.0f, 0.84f, 0.18f, 0.95f), X, Y + PanelH - 4.0f, PanelW, 4.0f);
+
+		const float DistFeet = S.TargetDistanceCm / 30.48f;
+		const FString Header = FString::Printf(TEXT("ZIG-ZAG BLITZ  [SLOW MOTION]  —  %s  (%.0f FT)"),
+			S.bHasEnemyTarget ? TEXT("TARGET LOCKED") : TEXT("FORWARD FLASH"), DistFeet);
+		DrawText(Header, FLinearColor(1.0f, 0.92f, 0.45f, 1.0f), X + 22.0f, Y + 12.0f, Font, 1.15f);
+
+		// Big flashing active direction prompt
+		const FString ActiveCallout = (S.ExpectedDirection < 0)
+			? TEXT("<<<   FLICK LEFT   <<<")
+			: TEXT(">>>   FLICK RIGHT   >>>");
+		DrawText(ActiveCallout, FLinearColor(1.0f, 0.98f, 0.65f, 1.0f), CX - 135.0f, Y + 40.0f, LargeFont, 1.55f);
+
+		// Draw each Left/Right step pill
+		const float StartPillX = CX - PillsTotalW * 0.5f;
+		const float PillY = Y + 86.0f;
+		const float PillH = 38.0f;
+		for (int32 i = 0; i < S.RequiredSteps; ++i)
+		{
+			const float PX = StartPillX + i * (PillW + PillGap);
+			const bool bIsLeft = (i % 2 == 0);
+			const bool bDone = (i < S.CompletedSteps);
+			const bool bActive = (i == S.CompletedSteps);
+
+			FLinearColor BgCol = bDone
+				? FLinearColor(0.12f, 0.62f, 0.28f, 0.95f)
+				: (bActive ? FLinearColor(1.0f, 0.78f, 0.12f, 1.0f) : FLinearColor(0.14f, 0.15f, 0.20f, 0.92f));
+			FLinearColor TxtCol = bActive
+				? FLinearColor(0.05f, 0.05f, 0.07f, 1.0f)
+				: FLinearColor(0.95f, 0.95f, 0.98f, 1.0f);
+
+			DrawRect(BgCol, PX, PillY, PillW, PillH);
+			const FString Label = bDone ? (bIsLeft ? TEXT("OK L") : TEXT("OK R")) : (bIsLeft ? TEXT("< L") : TEXT("R >"));
+			DrawText(Label, TxtCol, PX + 11.0f, PillY + 9.0f, Font, 1.25f);
+		}
+
+		// Real-time slow-mo countdown bar
+		const float Ratio = FMath::Clamp(S.SlowMoTimeRemaining / FMath::Max(0.1f, S.SlowMoTimeMax), 0.0f, 1.0f);
+		const float BarW = PanelW - 44.0f;
+		const FLinearColor BarCol = FLinearColor::LerpUsingHSV(FLinearColor(1.0f, 0.22f, 0.12f, 1.0f), FLinearColor(1.0f, 0.85f, 0.15f, 1.0f), Ratio);
+		DrawRect(FLinearColor(0.12f, 0.12f, 0.16f, 1.0f), X + 22.0f, Y + 138.0f, BarW, 12.0f);
+		DrawRect(BarCol, X + 22.0f, Y + 138.0f, BarW * Ratio, 12.0f);
+		return;
+	}
+
+	// 4) Executing Lightning Zig-Zag Flash banner
+	if (S.State == EEdenBlitzState::Executing)
+	{
+		const float W = 380.0f, H = 44.0f;
+		DrawRect(FLinearColor(0.06f, 0.05f, 0.02f, 0.85f), CX - W * 0.5f, CY - H * 0.5f, W, H);
+		DrawText(TEXT("THUNDERCLAP ZIG-ZAG BLITZ!"), FLinearColor(1.0f, 0.92f, 0.28f, 1.0f), CX - 148.0f, CY - 12.0f, LargeFont, 1.4f);
 	}
 }

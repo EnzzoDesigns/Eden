@@ -18,6 +18,52 @@ class UDecalComponent;
 class UEnzzoMagicComponent;
 class UEdenDeerCombatComponent;
 
+UENUM(BlueprintType)
+enum class EEdenBlitzState : uint8
+{
+	Idle,
+	Charging,
+	SlowMoInput,
+	Executing
+};
+
+USTRUCT(BlueprintType)
+struct FEdenZigZagBlitzHudState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly)
+	EEdenBlitzState State = EEdenBlitzState::Idle;
+
+	UPROPERTY(BlueprintReadOnly)
+	float ChargeProgress = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly)
+	int32 RequiredSteps = 0;
+
+	UPROPERTY(BlueprintReadOnly)
+	int32 CompletedSteps = 0;
+
+	/** -1 = Left, +1 = Right for the current step the player must press. */
+	UPROPERTY(BlueprintReadOnly)
+	int32 ExpectedDirection = -1;
+
+	UPROPERTY(BlueprintReadOnly)
+	float SlowMoTimeRemaining = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly)
+	float SlowMoTimeMax = 1.0f;
+
+	UPROPERTY(BlueprintReadOnly)
+	float TargetDistanceCm = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly)
+	bool bHasEnemyTarget = false;
+
+	UPROPERTY(BlueprintReadOnly)
+	float LowStaminaBannerRemaining = 0.0f;
+};
+
 UCLASS()
 class EDENTHREADANDASH_API AEdenPlayerCharacter : public ACharacter
 {
@@ -28,6 +74,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 public:	
 	virtual void Tick(float DeltaTime) override;
@@ -86,9 +133,26 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Dodge")
 	bool bIsDodging = false;
 
-	/** High stamina cost per Blitz Dash / Zig-Zag Flash (28 = ~3 rapid flashes per full bar). */
+	/** High stamina cost per normal Blitz Dash (28 = ~3 rapid dashes per full bar). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Dodge", meta = (ClampMin = "5.0"))
 	float BlitzStaminaCost = 28.0f;
+
+	/** Heavy stamina cost for the Hold-B Slow-Motion Zig-Zag Blitz Finisher (60 = cannot be spammed). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Dodge", meta = (ClampMin = "20.0"))
+	float ZigZagBlitzStaminaCost = 60.0f;
+
+	/** Distance covered per Left/Right zig-zag step (~3.5 ft = 105 cm). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Dodge", meta = (ClampMin = "40.0"))
+	float ZigZagStepDistanceCm = 105.0f;
+
+	UFUNCTION(BlueprintPure, Category = "Combat|Dodge")
+	FEdenZigZagBlitzHudState GetZigZagBlitzHudState() const;
+
+	UFUNCTION(BlueprintPure, Category = "Combat|Dodge")
+	bool IsZigZagBlitzSlowMoActive() const { return BlitzState == EEdenBlitzState::SlowMoInput; }
+
+	UFUNCTION(BlueprintCallable, Category = "Combat|Dodge")
+	void CancelZigZagBlitz();
 
 	// Input Actions
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Input")
@@ -180,6 +244,7 @@ public:
 	void HandleJumpPressed();
 	void HandleJumpReleased();
 	void HandleBlitzDashPressed();
+	void HandleBlitzDashReleased();
 	void HandleFaceXPressed();
 	void HandleFaceXReleased();
 	void HandleFaceYPressed();
@@ -204,9 +269,33 @@ protected:
 	double FaceXPressTime = 0.0;
 	double FaceYPressTime = 0.0;
 
-	// Zenitsu-style Zig-Zag Blitz Dash state
+	// Zenitsu-style Hold-B Slow-Motion Zig-Zag Blitz state
 	int32 BlitzComboCount = 0;
 	double LastBlitzTime = -10.0;
+	EEdenBlitzState BlitzState = EEdenBlitzState::Idle;
+	bool bHoldingBlitzButton = false;
+	float BlitzHoldElapsed = 0.0f;
+	float BlitzChargeElapsed = 0.0f;
+	float SlowMoRealTimeRemaining = 0.0f;
+	float SlowMoRealTimeMax = 3.0f;
+	int32 ZigZagRequiredSteps = 0;
+	int32 ZigZagCompletedSteps = 0;
+	int32 ZigZagLastInputSide = 0; // -1 left, 0 neutral, +1 right
+	float LowStaminaBannerRemaining = 0.0f;
+	TWeakObjectPtr<AActor> ZigZagTargetActor;
+	FVector ZigZagTargetLocation = FVector::ZeroVector;
+	float ZigZagTargetDistanceCm = 0.0f;
+	TArray<FVector> ZigZagWaypoints;
+	int32 ZigZagWaypointIndex = 0;
+	FVector ZigZagSegmentStart = FVector::ZeroVector;
+	float ZigZagSegmentAlpha = 0.0f;
+	float ZigZagFinishBannerRemaining = 0.0f;
+
+	void UpdateZigZagBlitz(float DeltaTime);
+	void FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObjectPtr<AActor>& OutTargetActor, float& OutDistCm) const;
+	void BeginZigZagSlowMo();
+	void BeginZigZagExecution();
+	void ExecuteZigZagFinisherStrike();
 
 	void SpawnArrow(float DamageMultiplier, float SpeedMultiplier, float SpreadAngleDeg = 0.0f);
 	void UpdateSnowAndTrail(float DeltaTime);

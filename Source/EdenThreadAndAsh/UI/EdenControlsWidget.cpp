@@ -277,7 +277,7 @@ FReply UEdenControlsWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, 
 FReply UEdenControlsWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	const FKey Key = InKeyEvent.GetKey();
-	if (!bCapturing && (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right))
+	if (!bCapturing && (Key == EKeys::Escape || Key == EKeys::Gamepad_Special_Right))
 	{
 		Close();
 		return FReply::Handled();

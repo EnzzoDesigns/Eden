@@ -1115,7 +1115,7 @@ void UEdenClassMenuWidget::HandleRestoreLibrary()
 FReply UEdenClassMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	const FKey Key = InKeyEvent.GetKey();
-	if (Key == EKeys::Escape || Key == EKeys::M || Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Right)
+	if (Key == EKeys::Escape || Key == EKeys::M || Key == EKeys::Gamepad_Special_Right)
 	{
 		HandleResumeAdventure();
 		return FReply::Handled();
@@ -1126,7 +1126,7 @@ FReply UEdenClassMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry,
 FReply UEdenClassMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	const FKey Key = InKeyEvent.GetKey();
-	if (Key == EKeys::Escape || Key == EKeys::M || Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Right)
+	if (Key == EKeys::Escape || Key == EKeys::M || Key == EKeys::Gamepad_Special_Right)
 	{
 		HandleResumeAdventure();
 		return FReply::Handled();
