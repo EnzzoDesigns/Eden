@@ -124,7 +124,7 @@ void AEdenArrowProjectile::BeginPlay()
 				ProjectileMovement->Deactivate();
 			}
 			Super::BeginPlay();
-			SetLifeSpan(0.05f);
+			SetLifeSpan(0.5f);
 			return;
 		}
 	}
