@@ -5,6 +5,10 @@
 #include "World/EdenRegionSubsystem.h"
 #include "Magic/EdenMagicVfxActor.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Magic/EnzzoMagicProp.h"
+#include "Magic/EnzzoMagicPropSubsystem.h"
+#include "Engine/OverlapResult.h"
 #include "Dom/JsonObject.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -49,6 +53,7 @@ void UEdenDestructionManagerSubsystem::Deinitialize()
 	RegionDefs.Empty();
 	Volumes.Empty();
 	TrackedDestroyed.Empty();
+	TrackedInstances.Empty();
 	ActiveGroundImpacts.Empty();
 	PermanentDestroyedKeys.Empty();
 	Super::Deinitialize();
@@ -410,6 +415,106 @@ FEdenEnvDamageResult UEdenDestructionManagerSubsystem::ApplyMagicOrWeaponImpact(
 	return DynamicComp->ApplyEnvironmentalDamage(Event);
 }
 
+int32 UEdenDestructionManagerSubsystem::ApplyRadialInstancedDestruction(
+	const FVector& Origin,
+	float RadiusCm,
+	const FEdenEnvDamageEvent& Event)
+{
+	UWorld* World = GetWorld();
+	if (!World || RadiusCm <= 10.0f || Event.RawAmount <= 0.0f) { return 0; }
+
+	FName RegionId;
+	EEdenDestructionPolicy Policy;
+	EEdenDestructionResetPolicy ResetPolicy;
+	float ResetDelay = 90.0f;
+	QueryRegionContext(Origin, RegionId, Policy, ResetPolicy, ResetDelay);
+
+	if (Policy == EEdenDestructionPolicy::Protected || Policy == EEdenDestructionPolicy::CosmeticOnly)
+	{
+		return 0;
+	}
+
+	TArray<FOverlapResult> Hits;
+	FCollisionObjectQueryParams ObjParams;
+	ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
+	ObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(EdenInstancedDestruction), false);
+	World->OverlapMultiByObjectType(Hits, Origin, FQuat::Identity, ObjParams, FCollisionShape::MakeSphere(RadiusCm), Query);
+
+	TSet<UInstancedStaticMeshComponent*> SeenISMs;
+	int32 DestroyedCount = 0;
+	constexpr int32 MaxInstancesPerBlast = 8; // 60 FPS guardrail
+
+	for (const FOverlapResult& H : Hits)
+	{
+		if (DestroyedCount >= MaxInstancesPerBlast) { break; }
+		UInstancedStaticMeshComponent* ISM = Cast<UInstancedStaticMeshComponent>(H.GetComponent());
+		if (!ISM || !ISM->GetStaticMesh() || SeenISMs.Contains(ISM)) { continue; }
+		SeenISMs.Add(ISM);
+
+		FString Token = ISM->GetStaticMesh()->GetName() + TEXT(" ") + ISM->GetName();
+		if (UMaterialInterface* M0 = ISM->GetMaterial(0)) { Token += TEXT(" ") + M0->GetName(); }
+		const FString Lower = Token.ToLower();
+		// Skip tiny ground-cover grass blades so blasts break real trees, bushes, boulders, rocks, and props
+		if (Lower.Contains(TEXT("grass")) || Lower.Contains(TEXT("flower")) || Lower.Contains(TEXT("clover")) || Lower.Contains(TEXT("pebble")))
+		{
+			continue;
+		}
+
+		const EEdenEnvMaterial Mat = FEdenEnvMaterialRules::ClassifyMaterialFromName(Token);
+		// In PartialDestruction, only break foliage/wood/ice/glass/fabric instances (keep big stone outcrops intact)
+		if (Policy == EEdenDestructionPolicy::PartialDestruction
+			&& Mat != EEdenEnvMaterial::Foliage && Mat != EEdenEnvMaterial::Wood && Mat != EEdenEnvMaterial::Ice && Mat != EEdenEnvMaterial::Glass && Mat != EEdenEnvMaterial::Fabric)
+		{
+			continue;
+		}
+
+		const TArray<int32> OverlappingIndices = ISM->GetInstancesOverlappingSphere(Origin, RadiusCm, true);
+		for (int32 InstIdx : OverlappingIndices)
+		{
+			if (DestroyedCount >= MaxInstancesPerBlast) { break; }
+			FTransform WorldXf;
+			if (!ISM->GetInstanceTransform(InstIdx, WorldXf, true)) { continue; }
+			if (WorldXf.GetScale3D().GetMax() < 0.02f) { continue; } // Already destroyed
+
+			// Collapse this single instance to zero scale (zero index shift, 100% restorable!)
+			FTransform HiddenXf = WorldXf;
+			HiddenXf.SetScale3D(FVector::ZeroVector);
+			ISM->UpdateInstanceTransform(InstIdx, HiddenXf, true, true, true);
+
+			FTrackedDestroyedInstance Track;
+			Track.ISM = ISM;
+			Track.InstanceIndex = InstIdx;
+			Track.OriginalWorldTransform = WorldXf;
+			Track.RegionId = RegionId;
+			Track.ResetPolicy = ResetPolicy;
+			TrackedInstances.Add(Track);
+
+			// Spawn 4 flying debris fragments at the exact tree/rock position (capped by MAX_FRAGMENTS = 60)
+			if (UEnzzoMagicPropSubsystem* FragSub = World->GetSubsystem<UEnzzoMagicPropSubsystem>())
+			{
+				const FVector Center = WorldXf.GetLocation() + FVector(0.f, 0.f, 70.f);
+				const FVector CellSize(48.f, 48.f, 65.f);
+				const FLinearColor Tint = FEdenEnvMaterialRules::DefaultTintForMaterial(Mat) * 0.85f;
+				const FVector Offsets[4] = { FVector(24, 24, 20), FVector(-24, 24, 45), FVector(24, -24, 70), FVector(-24, -24, 30) };
+				for (int32 f = 0; f < 4; ++f)
+				{
+					FActorSpawnParameters FragParams;
+					FragParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+					if (AEnzzoMagicProp* Frag = World->SpawnActor<AEnzzoMagicProp>(AEnzzoMagicProp::StaticClass(), Center + Offsets[f], WorldXf.GetRotation().Rotator(), FragParams))
+					{
+						Frag->ConfigureFragment(CellSize, Tint, 10.0f, FVector::ZeroVector, Origin);
+						FragSub->RegisterFragment(Frag);
+					}
+				}
+			}
+			++DestroyedCount;
+		}
+	}
+
+	return DestroyedCount;
+}
+
 AEdenGroundImpactActor* UEdenDestructionManagerSubsystem::ApplyGroundImpact(
 	const FVector& WorldLocation,
 	EEdenGroundImpactKind Kind,
@@ -533,6 +638,18 @@ int32 UEdenDestructionManagerSubsystem::ResetRegion(FName RegionId)
 		}
 	}
 
+	for (int32 i = TrackedInstances.Num() - 1; i >= 0; --i)
+	{
+		const FTrackedDestroyedInstance& Inst = TrackedInstances[i];
+		if (!Inst.ISM.IsValid()) { TrackedInstances.RemoveAt(i); continue; }
+		if (Inst.RegionId == RegionId && Inst.ResetPolicy != EEdenDestructionResetPolicy::PermanentSave && Inst.ResetPolicy != EEdenDestructionResetPolicy::QuestControlled)
+		{
+			Inst.ISM->UpdateInstanceTransform(Inst.InstanceIndex, Inst.OriginalWorldTransform, true, true, true);
+			TrackedInstances.RemoveAt(i);
+			++RestoredCount;
+		}
+	}
+
 	return RestoredCount;
 }
 
@@ -567,6 +684,17 @@ int32 UEdenDestructionManagerSubsystem::ResetAllTemporary()
 		{
 			Impact->Destroy();
 			ActiveGroundImpacts.RemoveAt(i);
+			++RestoredCount;
+		}
+	}
+	for (int32 i = TrackedInstances.Num() - 1; i >= 0; --i)
+	{
+		const FTrackedDestroyedInstance& Inst = TrackedInstances[i];
+		if (!Inst.ISM.IsValid()) { TrackedInstances.RemoveAt(i); continue; }
+		if (Inst.ResetPolicy != EEdenDestructionResetPolicy::PermanentSave && Inst.ResetPolicy != EEdenDestructionResetPolicy::QuestControlled)
+		{
+			Inst.ISM->UpdateInstanceTransform(Inst.InstanceIndex, Inst.OriginalWorldTransform, true, true, true);
+			TrackedInstances.RemoveAt(i);
 			++RestoredCount;
 		}
 	}

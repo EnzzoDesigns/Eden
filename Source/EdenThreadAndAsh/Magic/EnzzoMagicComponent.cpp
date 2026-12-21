@@ -2023,10 +2023,16 @@ void UEnzzoMagicComponent::DetonateExplosion()
 	}
 	AEdenMagicVfxActor::SpawnEffect(World, EEdenVfxPreset::ExplosionBurst, Center, FVector::UpVector, RadiusCm);
 
-	// Terrain & ground interaction: 3D crater in FullDestruction regions, temporary cosmetic scorch in Protected regions
+	// Terrain & ground interaction: 3D crater + instanced trees/rocks/foliage destruction in FullDestruction regions
 	if (UEdenDestructionManagerSubsystem* DestMgr = World->GetSubsystem<UEdenDestructionManagerSubsystem>())
 	{
 		DestMgr->ApplyGroundImpact(Center, EEdenGroundImpactKind::ExplosionCrater, RadiusCm * 0.55f);
+		FEdenEnvDamageEvent InstEv;
+		InstEv.Channel = EEdenDamageChannel::Explosion;
+		InstEv.RawAmount = Params.Damage;
+		InstEv.Origin = Center;
+		InstEv.Direction = FVector::UpVector;
+		DestMgr->ApplyRadialInstancedDestruction(Center, RadiusCm * 0.90f, InstEv);
 	}
 
 	// Radial physics + damage reusing FEnzzoMagicRules::BlastFalloff

@@ -11,6 +11,7 @@
 class AEdenDestructionRegionVolume;
 class AEdenGroundImpactActor;
 class UEdenDestructibleComponent;
+class UInstancedStaticMeshComponent;
 
 UCLASS()
 class EDENTHREADANDASH_API UEdenDestructionManagerSubsystem : public UWorldSubsystem
@@ -60,6 +61,14 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Environment|Destruction")
 	FEdenEnvDamageResult ApplyMagicOrWeaponImpact(AActor* HitActor, const FEdenEnvDamageEvent& Event);
+
+	/**
+	 * Destroys individual foliage / PCG / instanced environment meshes (trees, bushes, rocks, boulders)
+	 * within RadiusCm of Origin (per-instance, zero index shift, fully restorable on ResetRegion/ResetOnLeave).
+	 * Strictly respects Protected / Partial / Full regional policies and MAX_FRAGMENTS = 60.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Environment|Destruction")
+	int32 ApplyRadialInstancedDestruction(const FVector& Origin, float RadiusCm, const FEdenEnvDamageEvent& Event);
 
 	/**
 	 * Applies terrain/ground impact (crater, scorch, frost patch, earth fracture) aligned to surface normal.
@@ -130,4 +139,14 @@ private:
 	};
 	TArray<FTrackedDestroyedEntry> TrackedDestroyed;
 	TArray<TWeakObjectPtr<AEdenGroundImpactActor>> ActiveGroundImpacts;
+
+	struct FTrackedDestroyedInstance
+	{
+		TWeakObjectPtr<UInstancedStaticMeshComponent> ISM;
+		int32 InstanceIndex = INDEX_NONE;
+		FTransform OriginalWorldTransform = FTransform::Identity;
+		FName RegionId = NAME_None;
+		EEdenDestructionResetPolicy ResetPolicy = EEdenDestructionResetPolicy::PersistUntilReload;
+	};
+	TArray<FTrackedDestroyedInstance> TrackedInstances;
 };

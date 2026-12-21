@@ -277,6 +277,13 @@ void AEnzzoMagicProjectile::Explode(const FVector& Point, const FVector& Normal,
 				Point,
 				(LabKind == EEnzzoMagicLabSpell::ChargedBlast) ? EEdenGroundImpactKind::ExplosionCrater : EEdenGroundImpactKind::FireScorch,
 				LabParams.RadiusCm() * 0.45f);
+
+			FEdenEnvDamageEvent InstEv;
+			InstEv.Channel = (LabKind == EEnzzoMagicLabSpell::Firebolt) ? EEdenDamageChannel::Fire : EEdenDamageChannel::Explosion;
+			InstEv.RawAmount = LabParams.Damage;
+			InstEv.Origin = Point;
+			InstEv.Direction = ShotDir;
+			DestMgr->ApplyRadialInstancedDestruction(Point, LabParams.RadiusCm() * 0.85f, InstEv);
 		}
 
 		const float RadiusCm = LabParams.RadiusCm();
