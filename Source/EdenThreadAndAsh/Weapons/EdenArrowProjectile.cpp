@@ -76,6 +76,24 @@ void AEdenArrowProjectile::ConfigureElementalArrow(EEdenWeaponElement InElement)
 	}
 }
 
+void AEdenArrowProjectile::PreRegisterAllComponents()
+{
+	Super::PreRegisterAllComponents();
+	// Runs AFTER BP_EdenArrowProjectile CDO deserialization and BEFORE FinishSpawningActor tests collision/overlaps,
+	// overriding any Blueprint-saved QueryAndPhysics / GenerateOverlapEvents so FinishSpawningActor can NEVER destroy the arrow!
+	TArray<UPrimitiveComponent*> Prims;
+	GetComponents<UPrimitiveComponent>(Prims);
+	for (UPrimitiveComponent* P : Prims)
+	{
+		if (P)
+		{
+			P->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			P->SetGenerateOverlapEvents(false);
+		}
+	}
+	SpawnCollisionHandlingMethod = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+}
+
 void AEdenArrowProjectile::BeginPlay()
 {
 	// Intercept BEFORE Super::BeginPlay() so BP_EdenArrowProjectile's ReceiveBeginPlay / overlap never destroys the actor
