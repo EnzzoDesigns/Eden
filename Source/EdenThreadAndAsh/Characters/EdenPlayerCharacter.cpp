@@ -255,7 +255,8 @@ void AEdenPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		}
 	}
 
-	// Direct gamepad & keyboard bindings for Jump (A / Space) and Blitz Dash (B / C)
+	// Direct gamepad & keyboard bindings:
+	// A / Space = Jump ONLY | B = 360-degree Blitz Dash ONLY | X & Y = Hold-to-Charge -> Release-to-Attack
 	if (PlayerInputComponent)
 	{
 		PlayerInputComponent->BindKey(EKeys::Gamepad_FaceButton_Bottom, IE_Pressed, this, &AEdenPlayerCharacter::HandleJumpPressed);
@@ -263,6 +264,10 @@ void AEdenPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInpu
 		PlayerInputComponent->BindKey(EKeys::SpaceBar, IE_Pressed, this, &AEdenPlayerCharacter::HandleJumpPressed);
 		PlayerInputComponent->BindKey(EKeys::SpaceBar, IE_Released, this, &AEdenPlayerCharacter::HandleJumpReleased);
 		PlayerInputComponent->BindKey(EKeys::Gamepad_FaceButton_Right, IE_Pressed, this, &AEdenPlayerCharacter::HandleBlitzDashPressed);
+		PlayerInputComponent->BindKey(EKeys::Gamepad_FaceButton_Left, IE_Pressed, this, &AEdenPlayerCharacter::HandleFaceXPressed);
+		PlayerInputComponent->BindKey(EKeys::Gamepad_FaceButton_Left, IE_Released, this, &AEdenPlayerCharacter::HandleFaceXReleased);
+		PlayerInputComponent->BindKey(EKeys::Gamepad_FaceButton_Top, IE_Pressed, this, &AEdenPlayerCharacter::HandleFaceYPressed);
+		PlayerInputComponent->BindKey(EKeys::Gamepad_FaceButton_Top, IE_Released, this, &AEdenPlayerCharacter::HandleFaceYReleased);
 	}
 }
 
@@ -285,6 +290,107 @@ void AEdenPlayerCharacter::HandleBlitzDashPressed()
 		if (PC->IsPaused()) { return; }
 	}
 	PerformDodge();
+}
+
+void AEdenPlayerCharacter::HandleFaceXPressed()
+{
+	if (const APlayerController* PC = Cast<APlayerController>(Controller))
+	{
+		if (PC->IsPaused()) { return; }
+	}
+	if (bIsDodging || bHoldingFaceX) { return; }
+	bHoldingFaceX = true;
+	FaceXPressTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+
+	if (bCanUseMagic && MagicComponent)
+	{
+		if (!MagicComponent->IsMagicStanceActive()) { MagicComponent->SetMagicStanceActive(true); }
+		MagicComponent->SelectLabSpell(EEnzzoMagicLabSpell::ChargedBlast);
+		MagicComponent->BeginCharge();
+		return;
+	}
+	// Deer Warden: hold to draw Volley (Archer) or wind up Arc Slash (Dagger/Sword), release to unleash!
+	bIsAiming = true;
+	ChargeTime = 0.0f;
+	GetCharacterMovement()->MaxWalkSpeed = 280.f;
+}
+
+void AEdenPlayerCharacter::HandleFaceXReleased()
+{
+	if (!bHoldingFaceX) { return; }
+	bHoldingFaceX = false;
+
+	if (bCanUseMagic && MagicComponent)
+	{
+		MagicComponent->EndCharge();
+		return;
+	}
+	bIsAiming = false;
+	GetCharacterMovement()->MaxWalkSpeed = 500.f;
+	const float HeldSec = GetWorld() ? static_cast<float>(GetWorld()->GetTimeSeconds() - FaceXPressTime) : 0.0f;
+	const float ChargeMult = FMath::Lerp(1.0f, 1.55f, FMath::Clamp(HeldSec / 1.2f, 0.0f, 1.0f));
+
+	if (DeerCombatComponent && DeerCombatComponent->GetActiveClass() != EEdenDeerClass::Archer)
+	{
+		DeerCombatComponent->CastSlashAbility(EEdenSlashAbility::ArcSlash);
+		return;
+	}
+	if (CurrentStamina < 30.0f) { return; }
+	CurrentStamina -= 30.0f;
+	SpawnArrow(0.8f * ChargeMult, 1.0f, -12.0f);
+	SpawnArrow(1.0f * ChargeMult, 1.0f, 0.0f);
+	SpawnArrow(0.8f * ChargeMult, 1.0f, 12.0f);
+}
+
+void AEdenPlayerCharacter::HandleFaceYPressed()
+{
+	if (const APlayerController* PC = Cast<APlayerController>(Controller))
+	{
+		if (PC->IsPaused()) { return; }
+	}
+	if (bIsDodging || bHoldingFaceY) { return; }
+	bHoldingFaceY = true;
+	FaceYPressTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+
+	if (bCanUseMagic && MagicComponent)
+	{
+		if (!MagicComponent->IsMagicStanceActive()) { MagicComponent->SetMagicStanceActive(true); }
+		MagicComponent->SelectLabSpell(EEnzzoMagicLabSpell::Gravity);
+		MagicComponent->BeginGravity();
+		return;
+	}
+	// Deer Warden: hold to charge Piercing Shot (Archer) or Spatial Cleave (Dagger/Sword), release to unleash!
+	bIsAiming = true;
+	ChargeTime = 0.0f;
+	GetCharacterMovement()->MaxWalkSpeed = 280.f;
+}
+
+void AEdenPlayerCharacter::HandleFaceYReleased()
+{
+	if (!bHoldingFaceY) { return; }
+	bHoldingFaceY = false;
+
+	if (bCanUseMagic && MagicComponent)
+	{
+		MagicComponent->EndGravity();
+		return;
+	}
+	bIsAiming = false;
+	GetCharacterMovement()->MaxWalkSpeed = 500.f;
+	const float HeldSec = GetWorld() ? static_cast<float>(GetWorld()->GetTimeSeconds() - FaceYPressTime) : 0.0f;
+	const float ChargeMult = FMath::Lerp(1.0f, 1.60f, FMath::Clamp(HeldSec / 1.2f, 0.0f, 1.0f));
+
+	if (DeerCombatComponent && DeerCombatComponent->GetActiveClass() != EEdenDeerClass::Archer)
+	{
+		if (!DeerCombatComponent->CastSlashAbility(EEdenSlashAbility::SpatialCleave))
+		{
+			DeerCombatComponent->CastSlashAbility(EEdenSlashAbility::ArcSlash);
+		}
+		return;
+	}
+	if (CurrentStamina < 40.0f) { return; }
+	CurrentStamina -= 40.0f;
+	SpawnArrow(2.5f * ChargeMult, 1.5f, 0.0f);
 }
 
 void AEdenPlayerCharacter::Move(const FInputActionValue& Value)

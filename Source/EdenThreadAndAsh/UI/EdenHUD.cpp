@@ -785,9 +785,16 @@ void AEdenHUD::HandleBarActionInput(EEdenBarAction Action)
 	AEdenPlayerCharacter* Hero = Cast<AEdenPlayerCharacter>(P);
 	if (!P || !Hero) { return; }
 
+	const UEdenInputBindingsSubsystem* BindingsSub = GetGameInstance() ? GetGameInstance()->GetSubsystem<UEdenInputBindingsSubsystem>() : nullptr;
+	const bool bIsGamepad = BindingsSub && BindingsSub->GetLastDevice() == EEdenInputDevice::Gamepad;
+
 	if (Action == EEdenBarAction::Dash)
 	{
-		Hero->PerformDodge();
+		// Gamepad B is already bound directly in AEdenPlayerCharacter::HandleBlitzDashPressed; only handle keyboard/mouse taps here
+		if (!bIsGamepad)
+		{
+			Hero->PerformDodge();
+		}
 		return;
 	}
 	if (Action == EEdenBarAction::Vessel)
@@ -798,6 +805,13 @@ void AEdenHUD::HandleBarActionInput(EEdenBarAction Action)
 		{
 			M->CurrentMP = FMath::Min(M->MaxMP, M->CurrentMP + 50.0f);
 		}
+		return;
+	}
+
+	// On Gamepad, Bow (RT), Volley (X), and Pierce (Y) are handled directly with true Hold-to-Charge -> Release-to-Attack
+	// in AEdenPlayerCharacter (never double-fire or toggle on press here!).
+	if (bIsGamepad && (Action == EEdenBarAction::Bow || Action == EEdenBarAction::Volley || Action == EEdenBarAction::Pierce))
+	{
 		return;
 	}
 

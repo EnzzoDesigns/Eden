@@ -176,6 +176,10 @@ public:
 	void HandleJumpPressed();
 	void HandleJumpReleased();
 	void HandleBlitzDashPressed();
+	void HandleFaceXPressed();
+	void HandleFaceXReleased();
+	void HandleFaceYPressed();
+	void HandleFaceYReleased();
 	void CastAbilityX();
 	void ReleaseAbilityX();
 	void CastAbilityY();
@@ -191,6 +195,10 @@ protected:
 	float SavedGravityScale = 1.0f;
 	float SavedGroundFriction = 8.0f;
 	FVector LastMoveInputDir = FVector::ZeroVector;
+	bool bHoldingFaceX = false;
+	bool bHoldingFaceY = false;
+	double FaceXPressTime = 0.0;
+	double FaceYPressTime = 0.0;
 
 	void SpawnArrow(float DamageMultiplier, float SpeedMultiplier, float SpreadAngleDeg = 0.0f);
 	void UpdateSnowAndTrail(float DeltaTime);
