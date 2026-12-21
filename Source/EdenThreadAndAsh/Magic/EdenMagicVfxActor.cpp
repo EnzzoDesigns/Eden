@@ -4,6 +4,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/WorldSettings.h"
 #include "ImageUtils.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -487,6 +488,136 @@ void AEdenMagicVfxActor::Tick(float DeltaTime)
 	}
 
 	if (!bHoldIndefinitely && Age >= Duration)
+	{
+		Destroy();
+	}
+}
+
+// ============================================================================
+// AEdenLightningStreakActor — Pure 3D Jagged Lightning Bolt Streak (No Circles)
+// ============================================================================
+
+AEdenLightningStreakActor::AEdenLightningStreakActor()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	USceneComponent* Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	SetRootComponent(Root);
+}
+
+AEdenLightningStreakActor* AEdenLightningStreakActor::SpawnStreak(
+	UWorld* World,
+	const FVector& StartPos,
+	const FVector& EndPos,
+	float RealLifetimeSec,
+	const FLinearColor& CoreColor,
+	const FLinearColor& GlowColor)
+{
+	if (!World) { return nullptr; }
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AEdenLightningStreakActor* Actor = World->SpawnActor<AEdenLightningStreakActor>(AEdenLightningStreakActor::StaticClass(), StartPos, FRotator::ZeroRotator, Params);
+	if (Actor)
+	{
+		Actor->RealDuration = FMath::Max(0.15f, RealLifetimeSec);
+		Actor->BuildBolt(StartPos, EndPos, CoreColor, GlowColor);
+	}
+	return Actor;
+}
+
+void AEdenLightningStreakActor::BuildBolt(const FVector& StartPos, const FVector& EndPos, const FLinearColor& CoreColor, const FLinearColor& GlowColor)
+{
+	UStaticMesh* CylMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	UMaterialInterface* BaseMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Translucent.Widget3DPassThrough_Translucent"));
+	UTexture2D* WhiteTex = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+	if (!CylMesh || !BaseMat || !WhiteTex) { return; }
+
+	const FVector Delta = EndPos - StartPos;
+	const float TotalLen = Delta.Size();
+	if (TotalLen < 20.0f) { return; }
+
+	const FVector Dir = Delta / TotalLen;
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Dir).GetSafeNormal();
+	const FVector Up = FVector::CrossProduct(Dir, Right).GetSafeNormal();
+
+	const int32 NumSegs = FMath::Clamp(FMath::RoundToInt(TotalLen / 55.0f), 5, 14);
+	TArray<FVector> Points;
+	Points.Reserve(NumSegs + 1);
+	Points.Add(StartPos);
+	for (int32 i = 1; i < NumSegs; ++i)
+	{
+		const float Alpha = static_cast<float>(i) / static_cast<float>(NumSegs);
+		const float JitterR = FMath::FRandRange(-42.0f, 42.0f);
+		const float JitterU = FMath::FRandRange(-24.0f, 32.0f);
+		Points.Add(FMath::Lerp(StartPos, EndPos, Alpha) + Right * JitterR + Up * JitterU);
+	}
+	Points.Add(EndPos);
+
+	auto AddSegmentMesh = [&](const FVector& A, const FVector& B, float RadiusCm, const FLinearColor& Color)
+	{
+		const FVector Seg = B - A;
+		const float Len = Seg.Size();
+		if (Len < 2.0f) { return; }
+		UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(this);
+		Comp->SetStaticMesh(CylMesh);
+		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Comp->SetCastShadow(false);
+		Comp->SetupAttachment(RootComponent);
+		Comp->RegisterComponent();
+
+		const FVector MidPt = (A + B) * 0.5f;
+		const FQuat Rot = FQuat::FindBetweenNormals(FVector::UpVector, Seg / Len);
+		Comp->SetWorldLocationAndRotation(MidPt, Rot);
+		const float XYScale = FMath::Max(0.02f, (RadiusCm * 2.0f) / 100.0f);
+		Comp->SetWorldScale3D(FVector(XYScale, XYScale, Len / 100.0f));
+
+		if (UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(BaseMat, this))
+		{
+			Mid->SetTextureParameterValue(TEXT("SlateUI"), WhiteTex);
+			Mid->SetVectorParameterValue(TEXT("TintColorAndOpacity"), Color);
+			Mid->SetScalarParameterValue(TEXT("OpacityFromTexture"), 1.0f);
+			Comp->SetMaterial(0, Mid);
+			BoltMids.Add(Mid);
+			BaseColors.Add(Color);
+		}
+	};
+
+	for (int32 i = 0; i < Points.Num() - 1; ++i)
+	{
+		AddSegmentMesh(Points[i], Points[i + 1], 4.0f, CoreColor);
+		AddSegmentMesh(Points[i], Points[i + 1], 11.5f, GlowColor);
+
+		if (i > 0 && i < Points.Num() - 2 && (i % 2 == 0))
+		{
+			const float Side = (i % 4 == 0) ? 1.0f : -1.0f;
+			const FVector ForkEnd = Points[i] + Dir * FMath::FRandRange(35.f, 75.f) + Right * (Side * FMath::FRandRange(45.f, 95.f)) + Up * FMath::FRandRange(-20.f, 45.f);
+			AddSegmentMesh(Points[i], ForkEnd, 3.0f, GlowColor);
+		}
+	}
+}
+
+void AEdenLightningStreakActor::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	const UWorld* W = GetWorld();
+	const float TD = (W && W->GetWorldSettings()) ? FMath::Max(0.005f, W->GetWorldSettings()->TimeDilation) : 1.0f;
+	RealAge += DeltaTime / TD;
+
+	const float T = FMath::Clamp(RealAge / FMath::Max(0.05f, RealDuration), 0.0f, 1.0f);
+	const float Alpha = FMath::Pow(1.0f - T, 1.5f);
+	for (int32 i = 0; i < BoltMids.Num(); ++i)
+	{
+		if (BoltMids[i])
+		{
+			FLinearColor C = BaseColors[i];
+			C.A *= Alpha;
+			C.R *= (0.35f + 0.65f * Alpha);
+			C.G *= (0.35f + 0.65f * Alpha);
+			C.B *= (0.35f + 0.65f * Alpha);
+			BoltMids[i]->SetVectorParameterValue(TEXT("TintColorAndOpacity"), C);
+		}
+	}
+
+	if (RealAge >= RealDuration)
 	{
 		Destroy();
 	}

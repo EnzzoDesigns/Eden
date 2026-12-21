@@ -301,7 +301,11 @@ protected:
 	bool bSavedCameraLag = false;
 	float SavedCameraLagSpeed = 10.0f;
 	bool bHasSavedCameraLag = false;
+	float SavedMinGlobalTimeDilation = 0.0001f;
+	bool bSavedMinTimeDilation = false;
+	bool bInBlitzCrouchPose = false;
 
+	void SetBlitzCrouchPose(bool bEnable, float LeanAngleDeg = -28.0f);
 	void UpdateZigZagBlitz(float DeltaTime);
 	void BuildZigZagWaypoints();
 	void FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObjectPtr<AActor>& OutTargetActor, float& OutDistCm) const;

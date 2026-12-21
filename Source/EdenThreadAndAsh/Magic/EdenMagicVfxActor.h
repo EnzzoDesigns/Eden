@@ -107,3 +107,30 @@ private:
 	UPROPERTY() TObjectPtr<UNiagaraSystem> CircleVfx;
 	UPROPERTY() TObjectPtr<UNiagaraSystem> RuneOrbitVfx;
 };
+
+/** Pure physical jagged 3D lightning bolt streak for Zig-Zag Blitz (zero magic circles, zero dynamic lights). */
+UCLASS()
+class EDENTHREADANDASH_API AEdenLightningStreakActor : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AEdenLightningStreakActor();
+	virtual void Tick(float DeltaTime) override;
+
+	static AEdenLightningStreakActor* SpawnStreak(
+		UWorld* World,
+		const FVector& StartPos,
+		const FVector& EndPos,
+		float RealLifetimeSec = 0.80f,
+		const FLinearColor& CoreColor = FLinearColor(16.0f, 15.0f, 12.0f, 1.0f),
+		const FLinearColor& GlowColor = FLinearColor(12.0f, 8.8f, 1.0f, 1.0f));
+
+private:
+	void BuildBolt(const FVector& StartPos, const FVector& EndPos, const FLinearColor& CoreColor, const FLinearColor& GlowColor);
+
+	float RealAge = 0.0f;
+	float RealDuration = 0.80f;
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> BoltMids;
+	TArray<FLinearColor> BaseColors;
+};

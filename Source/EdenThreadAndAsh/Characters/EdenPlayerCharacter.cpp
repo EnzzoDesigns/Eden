@@ -355,13 +355,56 @@ FEdenZigZagBlitzHudState AEdenPlayerCharacter::GetZigZagBlitzHudState() const
 	return Out;
 }
 
+void AEdenPlayerCharacter::SetBlitzCrouchPose(bool bEnable, float LeanAngleDeg)
+{
+	USkeletalMeshComponent* CharMesh = GetMesh();
+	if (!CharMesh) { return; }
+
+	if (bEnable)
+	{
+		if (!bCapturedBaseMeshLocation)
+		{
+			BaseMeshRelativeLocation = CharMesh->GetRelativeLocation();
+			bCapturedBaseMeshLocation = true;
+		}
+		bInBlitzCrouchPose = true;
+		// Low athletic sprinter crouch + deep forward launch lean (Zenitsu Thunderclap stance)
+		CharMesh->SetRelativeLocation(BaseMeshRelativeLocation + FVector(0.f, 0.f, -24.f));
+		CharMesh->SetRelativeRotation(FRotator(0.f, -90.f, LeanAngleDeg));
+		if (UAnimMontage* CoilMontage = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Combat/AM_Mannequin_ChargedAttack.AM_Mannequin_ChargedAttack")))
+		{
+			if (!GetCurrentMontage() || GetCurrentMontage() != CoilMontage)
+			{
+				PlayAnimMontage(CoilMontage, 0.18f);
+			}
+		}
+	}
+	else if (bInBlitzCrouchPose)
+	{
+		bInBlitzCrouchPose = false;
+		CharMesh->SetRelativeLocation(BaseMeshRelativeLocation);
+		CharMesh->SetRelativeRotation(FRotator(0.f, -90.f, 0.f));
+		StopAnimMontage();
+	}
+}
+
 void AEdenPlayerCharacter::CancelZigZagBlitz()
 {
+	SetBlitzCrouchPose(false);
+	CustomTimeDilation = 1.0f;
 	if (UWorld* W = GetWorld())
 	{
-		if (W->GetWorldSettings() && !FMath::IsNearlyEqual(W->GetWorldSettings()->TimeDilation, 1.0f, 0.01f))
+		if (W->GetWorldSettings())
 		{
-			UGameplayStatics::SetGlobalTimeDilation(W, 1.0f);
+			if (bSavedMinTimeDilation)
+			{
+				W->GetWorldSettings()->MinGlobalTimeDilation = SavedMinGlobalTimeDilation;
+				bSavedMinTimeDilation = false;
+			}
+			if (!FMath::IsNearlyEqual(W->GetWorldSettings()->TimeDilation, 1.0f, 0.005f))
+			{
+				UGameplayStatics::SetGlobalTimeDilation(W, 1.0f);
+			}
 		}
 	}
 	if (bSavedCameraFOV && FollowCamera)
@@ -620,13 +663,25 @@ void AEdenPlayerCharacter::BeginZigZagSlowMo()
 		Move->GravityScale = 0.0f;
 	}
 
-	// Dramatic 0.12x anime slow-motion time dilation + cinematic FOV tighten + smooth camera follow lag!
-	UGameplayStatics::SetGlobalTimeDilation(W, 0.12f);
+	// Almost-stopped time (0.02x = 2% speed!) + cinematic FOV tighten + smooth camera follow lag!
+	if (W->GetWorldSettings())
+	{
+		if (!bSavedMinTimeDilation)
+		{
+			SavedMinGlobalTimeDilation = W->GetWorldSettings()->MinGlobalTimeDilation;
+			bSavedMinTimeDilation = true;
+		}
+		W->GetWorldSettings()->MinGlobalTimeDilation = 0.005f;
+	}
+	UGameplayStatics::SetGlobalTimeDilation(W, 0.02f);
+	// Keep player animation subtly moving in slow-mo (0.02 * 4 = 0.08x) while the world is nearly frozen
+	CustomTimeDilation = 4.0f;
+	SetBlitzCrouchPose(true, -32.0f);
 	if (FollowCamera && !bSavedCameraFOV)
 	{
 		SavedCameraFOV = FollowCamera->FieldOfView;
 		bSavedCameraFOV = true;
-		FollowCamera->SetFieldOfView(FMath::Max(70.0f, SavedCameraFOV - 14.0f));
+		FollowCamera->SetFieldOfView(FMath::Max(68.0f, SavedCameraFOV - 16.0f));
 	}
 	if (CameraBoom && !bHasSavedCameraLag)
 	{
@@ -767,9 +822,16 @@ void AEdenPlayerCharacter::ExecuteZigZagFinisherStrike()
 		}
 	}
 
-	// Restore normal time, camera FOV, camera lag & movement cleanly right on finisher impact!
+	// Restore upright pose, normal time, camera FOV, camera lag & movement cleanly right on finisher impact!
+	SetBlitzCrouchPose(false);
+	CustomTimeDilation = 1.0f;
 	if (W)
 	{
+		if (W->GetWorldSettings() && bSavedMinTimeDilation)
+		{
+			W->GetWorldSettings()->MinGlobalTimeDilation = SavedMinGlobalTimeDilation;
+			bSavedMinTimeDilation = false;
+		}
 		UGameplayStatics::SetGlobalTimeDilation(W, 1.0f);
 	}
 	if (bSavedCameraFOV && FollowCamera)
@@ -827,8 +889,10 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 			bIsAiming = false;
 			if (UCharacterMovementComponent* Move = GetCharacterMovement())
 			{
-				Move->MaxWalkSpeed = 160.0f;
+				Move->MaxWalkSpeed = 140.0f;
 			}
+			// Drop into a low sprinter crouch stance while charging the Zig-Zag Blitz!
+			SetBlitzCrouchPose(true, -26.0f);
 		}
 		return;
 	}
@@ -872,7 +936,7 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 		// Smoothly glide the character along the current slow-motion Forward-Left / Forward-Right dash leg
 		if (bZigZagStepMoving)
 		{
-			const float StepRealDuration = 0.24f; // Silky slow-motion glide so every zig-zag flash is clearly seen!
+			const float StepRealDuration = 0.36f; // Deliberate slow-motion glide through almost-stopped time!
 			ZigZagSegmentAlpha += RealDelta / StepRealDuration;
 			const float T = FMath::Clamp(ZigZagSegmentAlpha, 0.0f, 1.0f);
 			const float EasedT = 1.0f - FMath::Pow(1.0f - T, 3.0f); // Fast burst out, smooth slow-mo settle
@@ -951,6 +1015,16 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 				ZigZagSegmentAlpha = 0.0f;
 				bZigZagStepMoving = true;
 
+				// Spawn jagged golden-white 3D lightning bolt streak trailing behind the character across this leg!
+				if (W)
+				{
+					AEdenLightningStreakActor::SpawnStreak(
+						W,
+						ZigZagSegmentStart + FVector(0.f, 0.f, 25.f),
+						ZigZagActiveTargetWp + FVector(0.f, 0.f, 25.f),
+						0.85f);
+				}
+
 				++ZigZagCompletedSteps;
 				// Small real-time rhythm bonus per step so you can enjoy each slow-mo flash!
 				SlowMoRealTimeRemaining = FMath::Min(SlowMoRealTimeMax, SlowMoRealTimeRemaining + 0.35f);
@@ -962,7 +1036,15 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 	// 4) Final Slow-Motion Lunge into the Locked Target -> Heavy Sword/Dagger Finisher!
 	if (BlitzState == EEdenBlitzState::Executing)
 	{
-		const float FinalLungeRealDuration = 0.22f;
+		if (ZigZagSegmentAlpha == 0.0f && W)
+		{
+			AEdenLightningStreakActor::SpawnStreak(
+				W,
+				ZigZagSegmentStart + FVector(0.f, 0.f, 25.f),
+				ZigZagActiveTargetWp + FVector(0.f, 0.f, 25.f),
+				0.90f);
+		}
+		const float FinalLungeRealDuration = 0.30f;
 		ZigZagSegmentAlpha += RealDelta / FinalLungeRealDuration;
 
 		FVector SegDir = ZigZagActiveTargetWp - ZigZagSegmentStart;
