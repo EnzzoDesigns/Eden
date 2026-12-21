@@ -1008,11 +1008,32 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 		}
 		SetBlitzSpeedBlur(true, bZigZagStepMoving ? 1.0f : 0.65f);
 
-		// Smoothly elevate camera from low crouch angle to a higher heroic forward-looking angle (not top-down!)
+		// Elevated locked dual-subject camera framing: keeps BOTH the player and the enemy clearly in frame!
+		const FVector MyLoc = GetActorLocation();
+		const FVector LiveTargetLoc = ZigZagTargetActor.IsValid() ? ZigZagTargetActor->GetActorLocation() : ZigZagTargetLocation;
+		FVector ToEnemy = LiveTargetLoc - MyLoc;
+		ToEnemy.Z = 0.0f;
+		const float DistToEnemy = ToEnemy.Size();
+
 		if (CameraBoom)
 		{
-			CameraBoom->SocketOffset = FMath::VInterpTo(CameraBoom->SocketOffset, FVector(0.f, 40.f, 140.f), RealDelta, 6.5f);
-			CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, 515.0f, RealDelta, 6.5f);
+			const float DesiredZ = FMath::Clamp(135.0f + DistToEnemy * 0.035f, 135.0f, 215.0f);
+			const float DesiredArm = FMath::Clamp(470.0f + DistToEnemy * 0.14f, 470.0f, 760.0f);
+			CameraBoom->SocketOffset = FMath::VInterpTo(CameraBoom->SocketOffset, FVector(0.f, 15.f, DesiredZ), RealDelta, 7.0f);
+			CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, DesiredArm, RealDelta, 7.0f);
+		}
+		if (APlayerController* PC = Cast<APlayerController>(Controller))
+		{
+			if (DistToEnemy > 30.0f)
+			{
+				const FVector MidFocus = FMath::Lerp(MyLoc + FVector(0.f, 0.f, 45.f), LiveTargetLoc + FVector(0.f, 0.f, 65.f), 0.45f);
+				const FVector CamEst = FollowCamera ? FollowCamera->GetComponentLocation() : (MyLoc - ToEnemy.GetSafeNormal() * 520.0f + FVector(0.f, 0.f, 180.f));
+				FRotator LookRot = (MidFocus - CamEst).Rotation();
+				// Keep angle gently elevated forward (never top-down!) so both player & enemy stay cleanly framed
+				LookRot.Pitch = FMath::Clamp(LookRot.Pitch, -22.0f, -10.0f);
+				LookRot.Roll = 0.0f;
+				PC->SetControlRotation(FMath::RInterpTo(PC->GetControlRotation(), LookRot, RealDelta, 8.0f));
+			}
 		}
 
 		// Smoothly glide the character along the current slow-motion Forward-Left / Forward-Right dash leg
@@ -1308,6 +1329,9 @@ void AEdenPlayerCharacter::Move(const FInputActionValue& Value)
 
 void AEdenPlayerCharacter::Look(const FInputActionValue& Value)
 {
+	// Keep the elevated dual-subject camera frame locked onto player + enemy during Slow-Mo Blitz
+	if (BlitzState == EEdenBlitzState::SlowMoInput) { return; }
+
 	FVector2D LookAxisVector = Value.Get<FVector2D>();
 
 	if (Controller != nullptr)
