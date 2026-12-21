@@ -64,6 +64,9 @@ struct FEdenZigZagBlitzHudState
 	FVector TargetWorldLocation = FVector::ZeroVector;
 
 	UPROPERTY(BlueprintReadOnly)
+	bool bIsMovingStep = false;
+
+	UPROPERTY(BlueprintReadOnly)
 	float LowStaminaBannerRemaining = 0.0f;
 };
 
@@ -304,8 +307,10 @@ protected:
 	float SavedMinGlobalTimeDilation = 0.0001f;
 	bool bSavedMinTimeDilation = false;
 	bool bInBlitzCrouchPose = false;
+	float BlitzArcSpawnAccum = 0.0f;
 
-	void SetBlitzCrouchPose(bool bEnable, float LeanAngleDeg = -28.0f);
+	void SetBlitzCrouchPose(bool bEnable, float LeanAngleDeg = 26.0f);
+	void SetBlitzSpeedBlur(bool bEnable, float Intensity = 1.0f);
 	void UpdateZigZagBlitz(float DeltaTime);
 	void BuildZigZagWaypoints();
 	void FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObjectPtr<AActor>& OutTargetActor, float& OutDistCm) const;

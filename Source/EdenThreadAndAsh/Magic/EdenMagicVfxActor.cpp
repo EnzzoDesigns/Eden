@@ -10,6 +10,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/Paths.h"
+#include "Misc/App.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "UObject/ConstructorHelpers.h"
@@ -595,15 +596,65 @@ void AEdenLightningStreakActor::BuildBolt(const FVector& StartPos, const FVector
 	}
 }
 
+AEdenLightningStreakActor* AEdenLightningStreakActor::SpawnBodyAuraArc(
+	UWorld* World,
+	AActor* FollowActor,
+	float RealLifetimeSec,
+	const FLinearColor& CoreColor,
+	const FLinearColor& GlowColor)
+{
+	if (!World || !FollowActor) { return nullptr; }
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AEdenLightningStreakActor* Actor = World->SpawnActor<AEdenLightningStreakActor>(
+		AEdenLightningStreakActor::StaticClass(),
+		FollowActor->GetActorLocation(),
+		FRotator::ZeroRotator,
+		Params);
+	if (Actor)
+	{
+		Actor->RealDuration = FMath::Max(0.08f, RealLifetimeSec);
+		Actor->AttachedTarget = FollowActor;
+		Actor->BuildBodyArc(FollowActor, CoreColor, GlowColor);
+	}
+	return Actor;
+}
+
+void AEdenLightningStreakActor::BuildBodyArc(AActor* FollowActor, const FLinearColor& CoreColor, const FLinearColor& GlowColor)
+{
+	if (!FollowActor) { return; }
+	const FVector Base = FollowActor->GetActorLocation();
+	const FVector Fwd = FollowActor->GetActorForwardVector();
+	const FVector Right = FollowActor->GetActorRightVector();
+
+	// Start near torso/shoulders/arms and crackle outward & backward like live Thunder Breathing lightning!
+	const FVector StartPt = Base
+		+ FVector(0.f, 0.f, FMath::FRandRange(-35.f, 55.f))
+		+ Right * FMath::FRandRange(-32.f, 32.f)
+		+ Fwd * FMath::FRandRange(-15.f, 25.f);
+	const FVector EndPt = Base
+		+ FVector(0.f, 0.f, FMath::FRandRange(-65.f, 95.f))
+		+ Right * FMath::FRandRange(-110.f, 110.f)
+		- Fwd * FMath::FRandRange(30.f, 150.f);
+
+	BuildBolt(StartPt, EndPt, CoreColor, GlowColor);
+}
+
 void AEdenLightningStreakActor::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
-	const UWorld* W = GetWorld();
-	const float TD = (W && W->GetWorldSettings()) ? FMath::Max(0.005f, W->GetWorldSettings()->TimeDilation) : 1.0f;
-	RealAge += DeltaTime / TD;
+	const float RealDt = FMath::Clamp(static_cast<float>(FApp::GetDeltaTime()), 0.001f, 0.05f);
+	RealAge += RealDt;
+
+	// If attached to a moving character, follow their live position so body arcs stay anchored to them!
+	if (AttachedTarget.IsValid())
+	{
+		SetActorLocation(AttachedTarget->GetActorLocation());
+	}
 
 	const float T = FMath::Clamp(RealAge / FMath::Max(0.05f, RealDuration), 0.0f, 1.0f);
-	const float Alpha = FMath::Pow(1.0f - T, 1.5f);
+	const float Flicker = (FMath::FRand() > 0.25f) ? 1.0f : 0.45f;
+	const float Alpha = FMath::Pow(1.0f - T, 1.35f) * Flicker;
 	for (int32 i = 0; i < BoltMids.Num(); ++i)
 	{
 		if (BoltMids[i])

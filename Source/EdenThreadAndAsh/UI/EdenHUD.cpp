@@ -1056,8 +1056,19 @@ void AEdenHUD::DrawHUD()
 	// 3) Slow-Motion Left / Right Combination Prompt
 	if (S.State == EEdenBlitzState::SlowMoInput && S.RequiredSteps > 0)
 	{
-		// Dramatic anime slow-motion screen tint + cinematic letterbox bars
+		// Dramatic anime slow-motion screen tint + cinematic letterbox bars + speed-blur edge streaks
 		DrawRect(FLinearColor(0.05f, 0.08f, 0.16f, 0.16f), 0.0f, 0.0f, Canvas->SizeX, Canvas->SizeY);
+		if (S.bIsMovingStep)
+		{
+			const FLinearColor StreakCol(1.0f, 0.90f, 0.35f, 0.22f);
+			for (int32 s = 0; s < 6; ++s)
+			{
+				const float SY = Canvas->SizeY * (0.14f + s * 0.14f);
+				const float Len = 110.0f + (s % 2) * 70.0f;
+				DrawRect(StreakCol, 0.0f, SY, Len, 3.0f);
+				DrawRect(StreakCol, Canvas->SizeX - Len, SY + 12.0f, Len, 3.0f);
+			}
+		}
 		DrawRect(FLinearColor(0.02f, 0.02f, 0.04f, 0.85f), 0.0f, 0.0f, Canvas->SizeX, 26.0f);
 		DrawRect(FLinearColor(0.02f, 0.02f, 0.04f, 0.85f), 0.0f, Canvas->SizeY - 26.0f, Canvas->SizeX, 26.0f);
 		DrawRect(FLinearColor(0.98f, 0.80f, 0.14f, 0.75f), 0.0f, 26.0f, Canvas->SizeX, 2.0f);

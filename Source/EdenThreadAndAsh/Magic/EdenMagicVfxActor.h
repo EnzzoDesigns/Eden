@@ -126,11 +126,22 @@ public:
 		const FLinearColor& CoreColor = FLinearColor(16.0f, 15.0f, 12.0f, 1.0f),
 		const FLinearColor& GlowColor = FLinearColor(12.0f, 8.8f, 1.0f, 1.0f));
 
+	/** Spawns live crackling electricity radiating off the character's body (follows actor & re-jitters in real time). */
+	static AEdenLightningStreakActor* SpawnBodyAuraArc(
+		UWorld* World,
+		AActor* FollowActor,
+		float RealLifetimeSec = 0.22f,
+		const FLinearColor& CoreColor = FLinearColor(18.0f, 17.0f, 14.0f, 1.0f),
+		const FLinearColor& GlowColor = FLinearColor(14.0f, 9.5f, 1.2f, 1.0f));
+
 private:
 	void BuildBolt(const FVector& StartPos, const FVector& EndPos, const FLinearColor& CoreColor, const FLinearColor& GlowColor);
+	void BuildBodyArc(AActor* FollowActor, const FLinearColor& CoreColor, const FLinearColor& GlowColor);
 
 	float RealAge = 0.0f;
 	float RealDuration = 0.80f;
+	TWeakObjectPtr<AActor> AttachedTarget;
+	FVector LocalArcOffset = FVector::ZeroVector;
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> BoltMids;
 	TArray<FLinearColor> BaseColors;
 };
