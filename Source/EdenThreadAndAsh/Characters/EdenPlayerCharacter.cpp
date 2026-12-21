@@ -503,42 +503,61 @@ void AEdenPlayerCharacter::CancelZigZagBlitz()
 	ZigZagTargetActor.Reset();
 }
 
-static bool IsValidBlitzCombatTarget(const AActor* Candidate, const AActor* Self)
+static int32 ClassifyBlitzTargetTier(const AActor* Candidate, const AActor* Self)
 {
-	if (!Candidate || Candidate == Self || Candidate->IsActorBeingDestroyed()) { return false; }
-	if (Candidate->IsA(AEdenPlayerCharacter::StaticClass())) { return false; }
+	if (!Candidate || Candidate == Self || Candidate->IsActorBeingDestroyed()) { return 0; }
+	if (Candidate->IsA(AEdenPlayerCharacter::StaticClass())) { return 0; }
 
-	// 1) Any live Boss or non-player Pawn/Character (covers AEdenBossCharacter, Character-based BP_EdenEnemy, etc.)
-	if (const AEdenBossCharacter* Boss = Cast<AEdenBossCharacter>(Candidate))
-	{
-		return Boss->CurrentHealth > 0.0f;
-	}
-	if (Candidate->IsA(APawn::StaticClass()))
-	{
-		// Skip friendly NPCs if named NPC
-		const FString ClsName = Candidate->GetClass()->GetName();
-		if (ClsName.Contains(TEXT("NPC"))) { return false; }
-		return true;
-	}
-
-	// 2) Actor-based Enemies, Creatures, Dummies, or Magic Props (covers Actor-based BP_EdenEnemy & AEnzzoMagicProp!)
 	const FString ClsName = Candidate->GetClass()->GetName();
 	const FString ActName = Candidate->GetName();
-	if (ClsName.Contains(TEXT("NPC"))) { return false; }
-	if (ClsName.Contains(TEXT("Enemy")) || ClsName.Contains(TEXT("Boss")) || ClsName.Contains(TEXT("MagicProp")) ||
-		ActName.Contains(TEXT("Enemy")) || ActName.Contains(TEXT("Guardian")) || ActName.Contains(TEXT("Jackal")) ||
-		ActName.Contains(TEXT("Drake")) || ActName.Contains(TEXT("Dummy")) || ActName.Contains(TEXT("Target")))
+
+	// Tier 3 (Highest priority): Live Bosses, Enemies, Creatures, Target Dummies
+	if (const AEdenBossCharacter* Boss = Cast<AEdenBossCharacter>(Candidate))
 	{
-		return true;
+		return (Boss->CurrentHealth > 0.0f) ? 3 : 0;
+	}
+	if (!ClsName.Contains(TEXT("NPC")))
+	{
+		if (Candidate->IsA(APawn::StaticClass()) ||
+			ClsName.Contains(TEXT("Enemy")) || ClsName.Contains(TEXT("Boss")) || ClsName.Contains(TEXT("MagicProp")) ||
+			ActName.Contains(TEXT("Enemy")) || ActName.Contains(TEXT("Guardian")) || ActName.Contains(TEXT("Jackal")) ||
+			ActName.Contains(TEXT("Drake")) || ActName.Contains(TEXT("Dummy")) || ActName.Contains(TEXT("Target")))
+		{
+			return 3;
+		}
+		if (Candidate->FindComponentByClass<USkeletalMeshComponent>() != nullptr)
+		{
+			return 3;
+		}
 	}
 
-	// 3) Any non-NPC skeletal mesh creature placed in the world
-	if (Candidate->FindComponentByClass<USkeletalMeshComponent>() != nullptr)
+	// Tier 2: Destructible structures / props
+	if (Candidate->FindComponentByClass<UEdenDestructibleComponent>() != nullptr)
 	{
-		return true;
+		return 2;
 	}
 
-	return false;
+	// Tier 1: Any other standing character/NPC so testing near town/spawn still dynamically scales distance!
+	if (Candidate->IsA(APawn::StaticClass()) || Candidate->FindComponentByClass<USkeletalMeshComponent>() != nullptr)
+	{
+		return 1;
+	}
+
+	return 0;
+}
+
+int32 AEdenPlayerCharacter::ComputeBlitzStepCount(float DistCm)
+{
+	// Dynamic distance-based button count: closer = fewer buttons (2), farther = more buttons (up to 10)
+	if (DistCm < 420.0f)  { return 2; }
+	if (DistCm < 750.0f)  { return 3; }
+	if (DistCm < 1120.0f) { return 4; }
+	if (DistCm < 1550.0f) { return 5; }
+	if (DistCm < 2050.0f) { return 6; }
+	if (DistCm < 2600.0f) { return 7; }
+	if (DistCm < 3200.0f) { return 8; }
+	if (DistCm < 3900.0f) { return 9; }
+	return 10;
 }
 
 void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObjectPtr<AActor>& OutTargetActor, float& OutDistCm) const
@@ -546,7 +565,6 @@ void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObj
 	OutTargetActor.Reset();
 	const FVector MyLoc = GetActorLocation();
 
-	// Use exact camera crosshair aim ray so whatever enemy/target you aim at is the one you lock onto!
 	FVector AimOrigin = MyLoc + FVector(0.f, 0.f, 70.f);
 	FVector AimDir = GetActorForwardVector();
 	if (FollowCamera)
@@ -563,76 +581,44 @@ void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObj
 	if (!AimDirFlat.Normalize()) { AimDirFlat = GetActorForwardVector().GetSafeNormal2D(); }
 
 	AActor* BestEnemy = nullptr;
-	float BestScore = -1.0f; // Higher = better aligned with crosshair
+	int32 BestTier = 0;
+	float BestScore = -1e9f;
 	float BestDist = 0.0f;
 
 	if (UWorld* W = GetWorld())
 	{
-		// Priority 1: Direct crosshair sphere-sweep (checks BOTH Visibility and Pawn channels across 8500 cm!)
-		FCollisionQueryParams SweepParams(SCENE_QUERY_STAT(ZigZagAimLock), false, this);
-		for (ECollisionChannel Chan : { ECC_Pawn, ECC_Visibility })
+		// Unified aim-cone scan from BOTH player position (2D) and camera ray (3D) so close (60cm) AND distant (8500cm) targets ALWAYS lock reliably!
+		for (TActorIterator<AActor> It(W); It; ++It)
 		{
-			if (BestEnemy) { break; }
-			TArray<FHitResult> SweepHits;
-			if (W->SweepMultiByChannel(SweepHits, AimOrigin, AimOrigin + AimDir * 8500.0f, FQuat::Identity, Chan, FCollisionShape::MakeSphere(180.0f), SweepParams))
-			{
-				for (const FHitResult& H : SweepHits)
-				{
-					AActor* HitAct = H.GetActor();
-					if (!IsValidBlitzCombatTarget(HitAct, this)) { continue; }
-					const float Dist = FVector::Dist2D(MyLoc, HitAct->GetActorLocation());
-					if (Dist >= 60.0f && Dist <= 8500.0f)
-					{
-						BestEnemy = HitAct;
-						BestDist = Dist;
-						break;
-					}
-				}
-			}
-		}
+			AActor* A = *It;
+			const int32 Tier = ClassifyBlitzTargetTier(A, this);
+			if (Tier <= 0) { continue; }
 
-		// Priority 2: Aim-cone scan across ALL valid combat targets in world (Pawns, BP_EdenEnemy, Skeletal enemies, Target Dummies)
-		if (!BestEnemy)
-		{
-			for (TActorIterator<AActor> It(W); It; ++It)
-			{
-				AActor* A = *It;
-				if (!IsValidBlitzCombatTarget(A, this)) { continue; }
-				const FVector ToTarget3D = (A->GetActorLocation() + FVector(0.f, 0.f, 55.f)) - AimOrigin;
-				const float Dist = FVector::Dist2D(MyLoc, A->GetActorLocation());
-				if (Dist < 60.0f || Dist > 8500.0f) { continue; }
-				const float AimDot = FVector::DotProduct(ToTarget3D.GetSafeNormal(), AimDir);
-				if (AimDot < 0.35f) { continue; }
-				// Prefer targets closely aligned with crosshair, tie-breaking by proximity
-				const float Score = AimDot * 1200.0f - Dist * 0.04f;
-				if (Score > BestScore)
-				{
-					BestScore = Score;
-					BestEnemy = A;
-					BestDist = Dist;
-				}
-			}
-		}
+			const FVector TLoc = A->GetActorLocation();
+			const float Dist2D = FVector::Dist2D(MyLoc, TLoc);
+			const float MaxRange = (Tier >= 3) ? 8500.0f : 5000.0f;
+			if (Dist2D < 50.0f || Dist2D > MaxRange) { continue; }
 
-		// Priority 3: Aimed destructible structure / camp prop if no enemy/dummy in aim cone
-		if (!BestEnemy)
-		{
-			for (TActorIterator<AActor> It(W); It; ++It)
+			FVector FromPlayer2D = TLoc - MyLoc;
+			FromPlayer2D.Z = 0.0f;
+			const float PlayerDot = FromPlayer2D.IsNearlyZero() ? 1.0f : FVector::DotProduct(FromPlayer2D.GetSafeNormal(), AimDirFlat);
+
+			const FVector FromCam3D = (TLoc + FVector(0.f, 0.f, 55.f)) - AimOrigin;
+			const float CamDot = FromCam3D.IsNearlyZero() ? 1.0f : FVector::DotProduct(FromCam3D.GetSafeNormal(), AimDir);
+
+			// Target must be generally ahead of the player/camera (use best of 2D player forward or 3D camera ray)
+			const float BestDot = FMath::Max(PlayerDot, CamDot);
+			const float MinDot = (Tier >= 3) ? 0.30f : 0.60f;
+			if (PlayerDot < 0.05f || BestDot < MinDot) { continue; }
+
+			// Strongly prefer higher tier, then crosshair alignment, then proximity
+			const float Score = BestDot * 1400.0f - Dist2D * 0.035f;
+			if (Tier > BestTier || (Tier == BestTier && Score > BestScore))
 			{
-				AActor* A = *It;
-				if (!A || A == this || !A->FindComponentByClass<UEdenDestructibleComponent>()) { continue; }
-				const FVector ToTarget3D = A->GetActorLocation() - AimOrigin;
-				const float Dist = FVector::Dist2D(MyLoc, A->GetActorLocation());
-				if (Dist < 120.0f || Dist > 6500.0f) { continue; }
-				const float AimDot = FVector::DotProduct(ToTarget3D.GetSafeNormal(), AimDir);
-				if (AimDot < 0.60f) { continue; }
-				const float Score = AimDot * 1000.0f - Dist * 0.03f;
-				if (Score > BestScore)
-				{
-					BestScore = Score;
-					BestEnemy = A;
-					BestDist = Dist;
-				}
+				BestTier = Tier;
+				BestScore = Score;
+				BestEnemy = A;
+				BestDist = Dist2D;
 			}
 		}
 	}
@@ -645,23 +631,9 @@ void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObj
 		return;
 	}
 
-	// Open-field practice fallback: 1400 cm (~46 ft -> 4 steps) straight along aim direction
+	// Open-field practice fallback when no target exists ahead
 	OutDistCm = 1400.0f;
 	OutTargetPos = MyLoc + AimDirFlat * OutDistCm;
-}
-
-static int32 ComputeSensibleBlitzSteps(float DistCm)
-{
-	// Dynamic distance-based button count (2 steps when close -> up to 10 steps when very far!)
-	if (DistCm < 450.0f)  { return 2; }
-	if (DistCm < 750.0f)  { return 3; }
-	if (DistCm < 1100.0f) { return 4; }
-	if (DistCm < 1500.0f) { return 5; }
-	if (DistCm < 1950.0f) { return 6; }
-	if (DistCm < 2450.0f) { return 7; }
-	if (DistCm < 3000.0f) { return 8; }
-	if (DistCm < 3650.0f) { return 9; }
-	return 10;
 }
 
 void AEdenPlayerCharacter::BuildZigZagWaypoints()
@@ -680,10 +652,10 @@ void AEdenPlayerCharacter::BuildZigZagWaypoints()
 	const FVector RightDir = FVector::CrossProduct(FVector::UpVector, FwdDir).GetSafeNormal();
 
 	// Never overshoot when close, and always span the full distance right up to 95 cm in front of distant enemies!
-	const float TravelDist = FMath::Max(40.0f, Dist2D - 95.0f);
+	const float TravelDist = FMath::Max(0.0f, Dist2D - 95.0f);
 	const FVector EndLoc = StartLoc + FwdDir * TravelDist;
 	// Scale lateral zig-zag smoothly with distance so close-range blitzes stay tight and never overshoot!
-	const float LateralWidth = FMath::Clamp(TravelDist * 0.12f, 70.0f, 200.0f);
+	const float LateralWidth = FMath::Clamp(TravelDist * 0.14f, 45.0f, 195.0f);
 
 	ZigZagWaypoints.Reset();
 	const int32 Steps = FMath::Max(2, ZigZagRequiredSteps);
@@ -723,7 +695,7 @@ void AEdenPlayerCharacter::BeginZigZagSlowMo()
 
 	// Re-lock aimed target right as slow-mo engages
 	FindZigZagBlitzTarget(ZigZagTargetLocation, ZigZagTargetActor, ZigZagTargetDistanceCm);
-	ZigZagRequiredSteps = ComputeSensibleBlitzSteps(ZigZagTargetDistanceCm);
+	ZigZagRequiredSteps = ComputeBlitzStepCount(ZigZagTargetDistanceCm);
 	ZigZagCompletedSteps = 0;
 	ZigZagLastInputSide = 0;
 	bZigZagStepMoving = false;
@@ -1092,7 +1064,7 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 			FEdenHaptics::PlayForActor(this, EEdenHapticProfile::ZigZagChargePulse, FMath::Lerp(0.55f, 1.35f, FMath::Clamp(BlitzChargeElapsed / 0.50f, 0.0f, 1.0f)));
 		}
 		FindZigZagBlitzTarget(ZigZagTargetLocation, ZigZagTargetActor, ZigZagTargetDistanceCm);
-		ZigZagRequiredSteps = ComputeSensibleBlitzSteps(ZigZagTargetDistanceCm);
+		ZigZagRequiredSteps = ComputeBlitzStepCount(ZigZagTargetDistanceCm);
 
 		if (BlitzChargeElapsed >= 0.50f)
 		{
@@ -1201,56 +1173,10 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 		}
 
 		const bool bReadyForNextInput = !bZigZagStepMoving || (ZigZagSegmentAlpha >= 0.45f);
-		const int32 ExpectedDir = (ZigZagCompletedSteps % 2 == 0) ? -1 : 1;
 		if (bReadyForNextInput && ZigZagCompletedSteps < ZigZagRequiredSteps && CurrentSide != 0 && CurrentSide != ZigZagLastInputSide)
 		{
 			ZigZagLastInputSide = CurrentSide;
-			if (CurrentSide == ExpectedDir)
-			{
-				// Deduct full heavy stamina on first actual blitz step so it cannot be spammed
-				if (!bPaidZigZagStamina)
-				{
-					CurrentStamina = FMath::Max(0.0f, CurrentStamina - ZigZagBlitzStaminaCost);
-					bPaidZigZagStamina = true;
-				}
-
-				// Immediately launch this Forward-Left or Forward-Right slow-motion blitz leg (natural physical skill — zero magic circles!)
-				FEdenHaptics::PlayForActor(this, CurrentSide < 0 ? EEdenHapticProfile::ZigZagStepLeft : EEdenHapticProfile::ZigZagStepRight);
-				ZigZagSegmentStart = GetActorLocation();
-				const bool bIsFinalStep = (ZigZagCompletedSteps == ZigZagRequiredSteps - 1);
-				if (bIsFinalStep && ZigZagTargetActor.IsValid())
-				{
-					// Final step homes directly 95cm in front of the live enemy position so we finish RIGHT at them and slash!
-					const FVector TLoc = ZigZagTargetActor->GetActorLocation();
-					FVector ToT = TLoc - ZigZagSegmentStart;
-					ToT.Z = 0.0f;
-					const FVector Dir = ToT.IsNearlyZero() ? GetActorForwardVector().GetSafeNormal2D() : ToT.GetSafeNormal();
-					ZigZagActiveTargetWp = TLoc - Dir * 95.0f;
-					ZigZagActiveTargetWp.Z = ZigZagSegmentStart.Z;
-				}
-				else
-				{
-					ZigZagActiveTargetWp = ZigZagWaypoints.IsValidIndex(ZigZagCompletedSteps)
-						? ZigZagWaypoints[ZigZagCompletedSteps]
-						: (ZigZagSegmentStart + GetActorForwardVector() * 420.0f + GetActorRightVector() * (CurrentSide * 180.0f));
-				}
-				ZigZagSegmentAlpha = 0.0f;
-				bZigZagStepMoving = true;
-
-				// Spawn jagged golden-white 3D lightning bolt streak trailing behind the character across this leg!
-				if (W)
-				{
-					AEdenLightningStreakActor::SpawnStreak(
-						W,
-						ZigZagSegmentStart + FVector(0.f, 0.f, 25.f),
-						ZigZagActiveTargetWp + FVector(0.f, 0.f, 25.f),
-						0.85f);
-				}
-
-				++ZigZagCompletedSteps;
-				// Generous real-time rhythm bonus per step so the blitz never cuts off mid-combo!
-				SlowMoRealTimeRemaining = FMath::Min(SlowMoRealTimeMax, SlowMoRealTimeRemaining + 0.70f);
-			}
+			TryAdvanceZigZagStep(CurrentSide);
 		}
 		return;
 	}
@@ -1439,9 +1365,95 @@ void AEdenPlayerCharacter::Look(const FInputActionValue& Value)
 
 	if (Controller != nullptr)
 	{
-		AddControllerYawInput(LookAxisVector.X);
-		AddControllerPitchInput(LookAxisVector.Y);
+		bool bPrecisionAim = bIsAiming || (BlitzState == EEdenBlitzState::Charging);
+		if (!bPrecisionAim)
+		{
+			if (const APlayerController* PC = Cast<APlayerController>(Controller))
+			{
+				bPrecisionAim = PC->IsInputKeyDown(EKeys::Gamepad_LeftTrigger) || PC->IsInputKeyDown(EKeys::RightMouseButton);
+			}
+		}
+
+		float YawScale = bPrecisionAim ? AimLookYawScale : BaseLookYawScale;
+		float PitchScale = bPrecisionAim ? AimLookPitchScale : BaseLookPitchScale;
+
+		// Soft Aim-Assist Magnetism (sticky slowdown when crosshair is near an enemy — never rips camera control!)
+		if (bPrecisionAim && FollowCamera)
+		{
+			FVector TargetPos;
+			TWeakObjectPtr<AActor> TargetActor;
+			float DistCm = 0.0f;
+			FindZigZagBlitzTarget(TargetPos, TargetActor, DistCm);
+			if (TargetActor.IsValid())
+			{
+				const FVector ToTarget = ((TargetPos + FVector(0.f, 0.f, 55.f)) - FollowCamera->GetComponentLocation()).GetSafeNormal();
+				const float Dot = FVector::DotProduct(FollowCamera->GetForwardVector().GetSafeNormal(), ToTarget);
+				if (Dot > 0.965f) // Within ~15 deg of target -> gentle aim slowdown so you don't overshoot!
+				{
+					YawScale *= 0.55f;
+					PitchScale *= 0.55f;
+				}
+			}
+		}
+
+		AddControllerYawInput(LookAxisVector.X * YawScale);
+		AddControllerPitchInput(LookAxisVector.Y * PitchScale);
 	}
+}
+
+bool AEdenPlayerCharacter::TryAdvanceZigZagStep(int32 DirectionSign)
+{
+	if (BlitzState != EEdenBlitzState::SlowMoInput || ZigZagCompletedSteps >= ZigZagRequiredSteps)
+	{
+		return false;
+	}
+	const int32 ExpectedDir = (ZigZagCompletedSteps % 2 == 0) ? -1 : 1;
+	if (DirectionSign != ExpectedDir)
+	{
+		return false;
+	}
+
+	if (!bPaidZigZagStamina)
+	{
+		CurrentStamina = FMath::Max(0.0f, CurrentStamina - ZigZagBlitzStaminaCost);
+		bPaidZigZagStamina = true;
+	}
+
+	FEdenHaptics::PlayForActor(this, DirectionSign < 0 ? EEdenHapticProfile::ZigZagStepLeft : EEdenHapticProfile::ZigZagStepRight);
+	ZigZagSegmentStart = GetActorLocation();
+	const bool bIsFinalStep = (ZigZagCompletedSteps == ZigZagRequiredSteps - 1);
+	if (bIsFinalStep && ZigZagTargetActor.IsValid())
+	{
+		const FVector TLoc = ZigZagTargetActor->GetActorLocation();
+		FVector ToT = TLoc - ZigZagSegmentStart;
+		ToT.Z = 0.0f;
+		const FVector Dir = ToT.IsNearlyZero() ? GetActorForwardVector().GetSafeNormal2D() : ToT.GetSafeNormal();
+		const float DistToT = ToT.Size();
+		const float StopDist = FMath::Min(95.0f, DistToT);
+		ZigZagActiveTargetWp = TLoc - Dir * StopDist;
+		ZigZagActiveTargetWp.Z = ZigZagSegmentStart.Z;
+	}
+	else
+	{
+		ZigZagActiveTargetWp = ZigZagWaypoints.IsValidIndex(ZigZagCompletedSteps)
+			? ZigZagWaypoints[ZigZagCompletedSteps]
+			: (ZigZagSegmentStart + GetActorForwardVector() * 420.0f + GetActorRightVector() * (DirectionSign * 180.0f));
+	}
+	ZigZagSegmentAlpha = 0.0f;
+	bZigZagStepMoving = true;
+
+	if (UWorld* W = GetWorld())
+	{
+		AEdenLightningStreakActor::SpawnStreak(
+			W,
+			ZigZagSegmentStart + FVector(0.f, 0.f, 25.f),
+			ZigZagActiveTargetWp + FVector(0.f, 0.f, 25.f),
+			0.85f);
+	}
+
+	++ZigZagCompletedSteps;
+	SlowMoRealTimeRemaining = FMath::Min(SlowMoRealTimeMax, SlowMoRealTimeRemaining + 0.70f);
+	return true;
 }
 
 void AEdenPlayerCharacter::StartFireBow()

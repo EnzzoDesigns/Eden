@@ -152,6 +152,29 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Combat|Dodge", meta = (ClampMin = "40.0"))
 	float ZigZagStepDistanceCm = 105.0f;
 
+	/** Tuned controller look sensitivity (prevents overshooting targets). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Sensitivity", meta = (ClampMin = "0.1", ClampMax = "2.0"))
+	float BaseLookYawScale = 0.48f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Sensitivity", meta = (ClampMin = "0.1", ClampMax = "2.0"))
+	float BaseLookPitchScale = 0.40f;
+
+	/** Precision look sensitivity while aiming (LT / bow draw / charging). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Sensitivity", meta = (ClampMin = "0.05", ClampMax = "1.5"))
+	float AimLookYawScale = 0.24f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Sensitivity", meta = (ClampMin = "0.05", ClampMax = "1.5"))
+	float AimLookPitchScale = 0.20f;
+
+	UFUNCTION(BlueprintPure, Category = "Combat|Dodge")
+	static int32 ComputeBlitzStepCount(float DistCm);
+
+	/** Drives one Left (-1) or Right (+1) Zig-Zag Blitz step (used by gameplay input & automated loop tests). */
+	bool TryAdvanceZigZagStep(int32 DirectionSign);
+
+	/** Forces an immediate target scan & waypoint build for automated testing / live lock-on. */
+	void FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObjectPtr<AActor>& OutTargetActor, float& OutDistCm) const;
+
 	UFUNCTION(BlueprintPure, Category = "Combat|Dodge")
 	FEdenZigZagBlitzHudState GetZigZagBlitzHudState() const;
 
@@ -323,7 +346,6 @@ protected:
 	void SetBlitzSpeedBlur(bool bEnable, float Intensity = 1.0f);
 	void UpdateZigZagBlitz(float DeltaTime);
 	void BuildZigZagWaypoints();
-	void FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObjectPtr<AActor>& OutTargetActor, float& OutDistCm) const;
 	void BeginZigZagSlowMo();
 	void BeginZigZagExecution();
 	void ExecuteZigZagFinisherStrike();
