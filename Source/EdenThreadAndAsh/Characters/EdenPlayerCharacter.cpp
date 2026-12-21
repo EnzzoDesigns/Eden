@@ -201,32 +201,6 @@ void AEdenPlayerCharacter::Tick(float DeltaTime)
 		CurrentStamina = FMath::Min(MaxStamina, CurrentStamina + (StaminaRegenRate * DeltaTime));
 	}
 
-	// Animate crisp 360-degree barrel roll on sideways Zenitsu Blitz Dash-Roll (restores exact BaseMeshRelRot on finish)
-	if (bBlitzRolling)
-	{
-		BlitzRollElapsed += DeltaTime;
-		const float Alpha = FMath::Clamp(BlitzRollElapsed / FMath::Max(0.05f, BlitzRollDuration), 0.0f, 1.0f);
-		if (USkeletalMeshComponent* CharMesh = GetMesh())
-		{
-			if (Alpha >= 1.0f)
-			{
-				CharMesh->SetRelativeRotation(BaseMeshRelRot);
-				bBlitzRolling = false;
-			}
-			else
-			{
-				const float Ease = 1.0f - (1.0f - Alpha) * (1.0f - Alpha);
-				FRotator R = BaseMeshRelRot;
-				R.Pitch += 360.0f * Ease * BlitzRollSign;
-				CharMesh->SetRelativeRotation(R);
-			}
-		}
-		else
-		{
-			bBlitzRolling = false;
-		}
-	}
-
 	// Bow charging
 	if (bIsAiming)
 	{
@@ -537,19 +511,6 @@ void AEdenPlayerCharacter::PerformDodge()
 		// so spamming Left -> Right -> Left -> Right zig-zags rapidly toward the enemy while dodging!
 		const float SideSign = (InputRight >= 0.0f) ? 1.0f : -1.0f;
 		BlitzDir = CamFwd * 0.72f + CamRight * (SideSign * 0.88f);
-
-		// Trigger crisp 360-degree sideways Dash-Roll
-		if (USkeletalMeshComponent* CharMesh = GetMesh())
-		{
-			if (!bBlitzRolling)
-			{
-				BaseMeshRelRot = CharMesh->GetRelativeRotation();
-			}
-			bBlitzRolling = true;
-			BlitzRollElapsed = 0.0f;
-			BlitzRollDuration = 0.24f;
-			BlitzRollSign = SideSign;
-		}
 	}
 	else if (!FMath::IsNearlyZero(InputFwd) || !FMath::IsNearlyZero(InputRight))
 	{

@@ -204,14 +204,9 @@ protected:
 	double FaceXPressTime = 0.0;
 	double FaceYPressTime = 0.0;
 
-	// Zenitsu-style Zig-Zag Blitz Dash-Roll state
+	// Zenitsu-style Zig-Zag Blitz Dash state
 	int32 BlitzComboCount = 0;
 	double LastBlitzTime = -10.0;
-	bool bBlitzRolling = false;
-	float BlitzRollElapsed = 0.0f;
-	float BlitzRollDuration = 0.24f;
-	float BlitzRollSign = 1.0f;
-	FRotator BaseMeshRelRot = FRotator(0.f, -90.f, 0.f);
 
 	void SpawnArrow(float DamageMultiplier, float SpeedMultiplier, float SpreadAngleDeg = 0.0f);
 	void UpdateSnowAndTrail(float DeltaTime);
