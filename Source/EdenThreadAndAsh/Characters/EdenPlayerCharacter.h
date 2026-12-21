@@ -61,6 +61,9 @@ struct FEdenZigZagBlitzHudState
 	bool bHasEnemyTarget = false;
 
 	UPROPERTY(BlueprintReadOnly)
+	FVector TargetWorldLocation = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly)
 	float LowStaminaBannerRemaining = 0.0f;
 };
 
@@ -290,6 +293,8 @@ protected:
 	FVector ZigZagSegmentStart = FVector::ZeroVector;
 	float ZigZagSegmentAlpha = 0.0f;
 	float ZigZagFinishBannerRemaining = 0.0f;
+	float SavedCameraFOV = 90.0f;
+	bool bSavedCameraFOV = false;
 
 	void UpdateZigZagBlitz(float DeltaTime);
 	void FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObjectPtr<AActor>& OutTargetActor, float& OutDistCm) const;

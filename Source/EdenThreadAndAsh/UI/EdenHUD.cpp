@@ -1001,6 +1001,29 @@ void AEdenHUD::DrawHUD()
 	const float CX = Canvas->SizeX * 0.5f;
 	const float CY = Canvas->SizeY * 0.30f;
 
+	// Draw 3D-projected golden lock-on reticle over the aimed enemy during Charging & Slow-Mo!
+	if ((S.State == EEdenBlitzState::Charging || S.State == EEdenBlitzState::SlowMoInput) && S.bHasEnemyTarget)
+	{
+		const FVector Proj = Canvas->Project(S.TargetWorldLocation + FVector(0.f, 0.f, 95.f));
+		if (Proj.Z > 0.0f)
+		{
+			const float RX = Proj.X;
+			const float RY = Proj.Y;
+			const float Sz = 28.0f;
+			const FLinearColor Gold(1.0f, 0.85f, 0.14f, 0.95f);
+			// Corner brackets around the locked target
+			DrawRect(Gold, RX - Sz, RY - Sz, 14.0f, 3.0f);
+			DrawRect(Gold, RX - Sz, RY - Sz, 3.0f, 14.0f);
+			DrawRect(Gold, RX + Sz - 14.0f, RY - Sz, 14.0f, 3.0f);
+			DrawRect(Gold, RX + Sz - 3.0f, RY - Sz, 3.0f, 14.0f);
+			DrawRect(Gold, RX - Sz, RY + Sz - 3.0f, 14.0f, 3.0f);
+			DrawRect(Gold, RX - Sz, RY + Sz - 14.0f, 3.0f, 14.0f);
+			DrawRect(Gold, RX + Sz - 14.0f, RY + Sz - 3.0f, 14.0f, 3.0f);
+			DrawRect(Gold, RX + Sz - 3.0f, RY + Sz - 14.0f, 3.0f, 14.0f);
+			DrawText(TEXT("LOCKED"), Gold, RX - 28.0f, RY - Sz - 18.0f, Font, 1.0f);
+		}
+	}
+
 	// 1) Low stamina notice
 	if (S.LowStaminaBannerRemaining > 0.0f && S.State == EEdenBlitzState::Idle)
 	{
@@ -1033,9 +1056,12 @@ void AEdenHUD::DrawHUD()
 	// 3) Slow-Motion Left / Right Combination Prompt
 	if (S.State == EEdenBlitzState::SlowMoInput && S.RequiredSteps > 0)
 	{
-		// Subtle anime slow-mo golden vignette borders
-		DrawRect(FLinearColor(0.98f, 0.80f, 0.14f, 0.10f), 0.0f, 0.0f, Canvas->SizeX, 18.0f);
-		DrawRect(FLinearColor(0.98f, 0.80f, 0.14f, 0.10f), 0.0f, Canvas->SizeY - 18.0f, Canvas->SizeX, 18.0f);
+		// Dramatic anime slow-motion screen tint + cinematic letterbox bars
+		DrawRect(FLinearColor(0.05f, 0.08f, 0.16f, 0.16f), 0.0f, 0.0f, Canvas->SizeX, Canvas->SizeY);
+		DrawRect(FLinearColor(0.02f, 0.02f, 0.04f, 0.85f), 0.0f, 0.0f, Canvas->SizeX, 26.0f);
+		DrawRect(FLinearColor(0.02f, 0.02f, 0.04f, 0.85f), 0.0f, Canvas->SizeY - 26.0f, Canvas->SizeX, 26.0f);
+		DrawRect(FLinearColor(0.98f, 0.80f, 0.14f, 0.75f), 0.0f, 26.0f, Canvas->SizeX, 2.0f);
+		DrawRect(FLinearColor(0.98f, 0.80f, 0.14f, 0.75f), 0.0f, Canvas->SizeY - 28.0f, Canvas->SizeX, 2.0f);
 
 		const float PillW = 58.0f;
 		const float PillGap = 10.0f;

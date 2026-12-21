@@ -350,6 +350,7 @@ FEdenZigZagBlitzHudState AEdenPlayerCharacter::GetZigZagBlitzHudState() const
 	Out.SlowMoTimeMax = FMath::Max(0.1f, SlowMoRealTimeMax);
 	Out.TargetDistanceCm = ZigZagTargetDistanceCm;
 	Out.bHasEnemyTarget = ZigZagTargetActor.IsValid();
+	Out.TargetWorldLocation = ZigZagTargetActor.IsValid() ? ZigZagTargetActor->GetActorLocation() : ZigZagTargetLocation;
 	Out.LowStaminaBannerRemaining = LowStaminaBannerRemaining;
 	return Out;
 }
@@ -362,6 +363,11 @@ void AEdenPlayerCharacter::CancelZigZagBlitz()
 		{
 			UGameplayStatics::SetGlobalTimeDilation(W, 1.0f);
 		}
+	}
+	if (bSavedCameraFOV && FollowCamera)
+	{
+		FollowCamera->SetFieldOfView(SavedCameraFOV);
+		bSavedCameraFOV = false;
 	}
 	if (BlitzState != EEdenBlitzState::Idle)
 	{
@@ -389,55 +395,98 @@ void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObj
 {
 	OutTargetActor.Reset();
 	const FVector MyLoc = GetActorLocation();
-	const FRotator YawRot = Controller ? FRotator(0.f, Controller->GetControlRotation().Yaw, 0.f) : FRotator(0.f, GetActorRotation().Yaw, 0.f);
-	const FVector CamFwd = FRotationMatrix(YawRot).GetUnitAxis(EAxis::X);
+
+	// Use exact camera crosshair aim ray so whatever enemy/target you aim at is the one you lock onto!
+	FVector AimOrigin = MyLoc + FVector(0.f, 0.f, 70.f);
+	FVector AimDir = GetActorForwardVector();
+	if (FollowCamera)
+	{
+		AimOrigin = FollowCamera->GetComponentLocation();
+		AimDir = FollowCamera->GetForwardVector().GetSafeNormal();
+	}
+	else if (Controller)
+	{
+		AimDir = Controller->GetControlRotation().Vector().GetSafeNormal();
+	}
+	FVector AimDirFlat = AimDir;
+	AimDirFlat.Z = 0.0f;
+	if (!AimDirFlat.Normalize()) { AimDirFlat = GetActorForwardVector().GetSafeNormal2D(); }
 
 	AActor* BestEnemy = nullptr;
-	float BestScore = MAX_FLT;
+	float BestScore = -1.0f; // Higher = better aligned with crosshair
 	float BestDist = 0.0f;
 
 	if (UWorld* W = GetWorld())
 	{
-		// Priority 1: Live Bosses & non-player Enemy Pawns within 3000 cm ahead
-		for (TActorIterator<APawn> It(W); It; ++It)
+		// Priority 1: Direct crosshair sphere-sweep along camera aim ray (3500 cm range)
+		TArray<FHitResult> SweepHits;
+		FCollisionQueryParams SweepParams(SCENE_QUERY_STAT(ZigZagAimLock), false, this);
+		if (W->SweepMultiByChannel(SweepHits, AimOrigin, AimOrigin + AimDir * 3500.0f, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(130.0f), SweepParams))
 		{
-			APawn* P = *It;
-			if (!P || P == this || P->IsA(AEdenPlayerCharacter::StaticClass()) || P->IsActorBeingDestroyed())
+			for (const FHitResult& H : SweepHits)
 			{
-				continue;
-			}
-			if (const AEdenBossCharacter* Boss = Cast<AEdenBossCharacter>(P))
-			{
-				if (Boss->CurrentHealth <= 0.0f) { continue; }
-			}
-			const FVector ToTarget = P->GetActorLocation() - MyLoc;
-			const float Dist = ToTarget.Size2D();
-			if (Dist < 120.0f || Dist > 3000.0f) { continue; }
-			const float Dot = FVector::DotProduct(ToTarget.GetSafeNormal2D(), CamFwd);
-			if (Dot < 0.15f) { continue; } // Prefer enemies in front of camera
-			const float Score = Dist * (1.5f - Dot * 0.5f);
-			if (Score < BestScore)
-			{
-				BestScore = Score;
-				BestEnemy = P;
-				BestDist = Dist;
+				AActor* HitAct = H.GetActor();
+				if (!HitAct || HitAct == this || HitAct->IsA(AEdenPlayerCharacter::StaticClass()) || HitAct->IsActorBeingDestroyed())
+				{
+					continue;
+				}
+				if (const AEdenBossCharacter* Boss = Cast<AEdenBossCharacter>(HitAct))
+				{
+					if (Boss->CurrentHealth <= 0.0f) { continue; }
+				}
+				const float Dist = FVector::Dist2D(MyLoc, HitAct->GetActorLocation());
+				if (Dist >= 100.0f && Dist <= 3500.0f)
+				{
+					BestEnemy = HitAct;
+					BestDist = Dist;
+					break;
+				}
 			}
 		}
 
-		// Priority 2: Destructible structures / camp targets if no enemy pawn nearby
+		// Priority 2: Aim-cone scan across all live non-player Pawns (strongly favors exact crosshair alignment)
+		if (!BestEnemy)
+		{
+			for (TActorIterator<APawn> It(W); It; ++It)
+			{
+				APawn* P = *It;
+				if (!P || P == this || P->IsA(AEdenPlayerCharacter::StaticClass()) || P->IsActorBeingDestroyed())
+				{
+					continue;
+				}
+				if (const AEdenBossCharacter* Boss = Cast<AEdenBossCharacter>(P))
+				{
+					if (Boss->CurrentHealth <= 0.0f) { continue; }
+				}
+				const FVector ToTarget3D = (P->GetActorLocation() + FVector(0.f, 0.f, 50.f)) - AimOrigin;
+				const float Dist = FVector::Dist2D(MyLoc, P->GetActorLocation());
+				if (Dist < 100.0f || Dist > 3500.0f) { continue; }
+				const float AimDot = FVector::DotProduct(ToTarget3D.GetSafeNormal(), AimDir);
+				if (AimDot < 0.50f) { continue; } // Must be roughly aimed at
+				const float Score = AimDot * 1000.0f - Dist * 0.08f;
+				if (Score > BestScore)
+				{
+					BestScore = Score;
+					BestEnemy = P;
+					BestDist = Dist;
+				}
+			}
+		}
+
+		// Priority 3: Aimed destructible structure / camp target if no enemy pawn in aim cone
 		if (!BestEnemy)
 		{
 			for (TActorIterator<AActor> It(W); It; ++It)
 			{
 				AActor* A = *It;
 				if (!A || A == this || !A->FindComponentByClass<UEdenDestructibleComponent>()) { continue; }
-				const FVector ToTarget = A->GetActorLocation() - MyLoc;
-				const float Dist = ToTarget.Size2D();
-				if (Dist < 160.0f || Dist > 2400.0f) { continue; }
-				const float Dot = FVector::DotProduct(ToTarget.GetSafeNormal2D(), CamFwd);
-				if (Dot < 0.35f) { continue; }
-				const float Score = Dist * (1.5f - Dot * 0.5f);
-				if (Score < BestScore)
+				const FVector ToTarget3D = A->GetActorLocation() - AimOrigin;
+				const float Dist = FVector::Dist2D(MyLoc, A->GetActorLocation());
+				if (Dist < 140.0f || Dist > 2800.0f) { continue; }
+				const float AimDot = FVector::DotProduct(ToTarget3D.GetSafeNormal(), AimDir);
+				if (AimDot < 0.72f) { continue; }
+				const float Score = AimDot * 1000.0f - Dist * 0.08f;
+				if (Score > BestScore)
 				{
 					BestScore = Score;
 					BestEnemy = A;
@@ -455,9 +504,9 @@ void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObj
 		return;
 	}
 
-	// Fallback: 1050 cm (~34 ft -> ~8-10 steps capped cleanly) straight ahead so player can test anywhere!
-	OutDistCm = 630.0f; // 6 steps (L-R-L-R-L-R) when practicing in open terrain
-	OutTargetPos = MyLoc + CamFwd * OutDistCm;
+	// Open-field practice fallback: 1400 cm (~46 ft) straight along aim direction so forward blitz travel is unmistakable!
+	OutDistCm = 840.0f; // 8 steps (L-R-L-R-L-R-L-R) across ~28 ft
+	OutTargetPos = MyLoc + AimDirFlat * OutDistCm;
 }
 
 void AEdenPlayerCharacter::BeginZigZagSlowMo()
@@ -465,20 +514,34 @@ void AEdenPlayerCharacter::BeginZigZagSlowMo()
 	UWorld* W = GetWorld();
 	if (!W) { CancelZigZagBlitz(); return; }
 
-	// Re-lock target right as slow-mo engages
+	// Re-lock aimed target right as slow-mo engages
 	FindZigZagBlitzTarget(ZigZagTargetLocation, ZigZagTargetActor, ZigZagTargetDistanceCm);
 	ZigZagRequiredSteps = FMath::Clamp(FMath::RoundToInt(ZigZagTargetDistanceCm / FMath::Max(40.0f, ZigZagStepDistanceCm)), 2, 8);
 	ZigZagCompletedSteps = 0;
 	ZigZagLastInputSide = 0;
 
 	BlitzState = EEdenBlitzState::SlowMoInput;
-	SlowMoRealTimeMax = FMath::Clamp(1.8f + ZigZagRequiredSteps * 0.45f, 2.6f, 5.4f);
+	SlowMoRealTimeMax = FMath::Clamp(2.2f + ZigZagRequiredSteps * 0.50f, 3.0f, 6.0f);
 	SlowMoRealTimeRemaining = SlowMoRealTimeMax;
 
-	// Dramatic anime slow-motion time dilation!
-	UGameplayStatics::SetGlobalTimeDilation(W, 0.22f);
+	// Dramatic 0.08x anime slow-motion time dilation + cinematic FOV tighten!
+	UGameplayStatics::SetGlobalTimeDilation(W, 0.08f);
+	if (FollowCamera && !bSavedCameraFOV)
+	{
+		SavedCameraFOV = FollowCamera->FieldOfView;
+		bSavedCameraFOV = true;
+		FollowCamera->SetFieldOfView(FMath::Max(68.0f, SavedCameraFOV - 16.0f));
+	}
 
-	// Golden lightning surge around the character signaling QTE start
+	// Face the locked target immediately
+	FVector FaceDir = ZigZagTargetLocation - GetActorLocation();
+	FaceDir.Z = 0.0f;
+	if (!FaceDir.IsNearlyZero())
+	{
+		SetActorRotation(FaceDir.GetSafeNormal().Rotation());
+	}
+
+	// Golden lightning surge around the character signaling slow-mo QTE start
 	AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::WindGustRings, GetActorLocation(), GetActorForwardVector(), 260.0f);
 	AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::FireboltBurst, GetActorLocation() + FVector(0.f, 0.f, 40.f), GetActorForwardVector(), 160.0f);
 }
@@ -488,8 +551,12 @@ void AEdenPlayerCharacter::BeginZigZagExecution()
 	UWorld* W = GetWorld();
 	if (!W) { CancelZigZagBlitz(); return; }
 
-	// Restore normal time immediately for blazing-fast anime lightning execution!
+	// Restore normal time immediately for blazing-fast anime lightning execution + dynamic speed FOV punch!
 	UGameplayStatics::SetGlobalTimeDilation(W, 1.0f);
+	if (bSavedCameraFOV && FollowCamera)
+	{
+		FollowCamera->SetFieldOfView(FMath::Min(104.0f, SavedCameraFOV + 10.0f));
+	}
 
 	// Heavy stamina cost so Zig-Zag Blitz cannot be spammed
 	CurrentStamina = FMath::Max(0.0f, CurrentStamina - ZigZagBlitzStaminaCost);
@@ -651,7 +718,12 @@ void AEdenPlayerCharacter::ExecuteZigZagFinisherStrike()
 		}
 	}
 
-	// Cleanly restore movement & state
+	// Cleanly restore movement, camera FOV & state
+	if (bSavedCameraFOV && FollowCamera)
+	{
+		FollowCamera->SetFieldOfView(SavedCameraFOV);
+		bSavedCameraFOV = false;
+	}
 	if (UCharacterMovementComponent* Move = GetCharacterMovement())
 	{
 		Move->GravityScale = SavedGravityScale > 0.05f ? SavedGravityScale : 1.0f;
@@ -784,8 +856,8 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 			return;
 		}
 
-		// Each zig-zag leg takes 0.06s -> lightning-fast anime flash!
-		const float SegmentDuration = 0.06f;
+		// Each zig-zag leg takes 0.095s -> clearly visible lightning dashes closing straight to the target!
+		const float SegmentDuration = 0.095f;
 		ZigZagSegmentAlpha += DeltaTime / SegmentDuration;
 
 		const FVector& TargetWp = ZigZagWaypoints[ZigZagWaypointIndex];
@@ -797,8 +869,21 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 		}
 
 		const float ClampedAlpha = FMath::Clamp(ZigZagSegmentAlpha, 0.0f, 1.0f);
-		const FVector NewLoc = FMath::Lerp(ZigZagSegmentStart, TargetWp, ClampedAlpha);
-		SetActorLocation(NewLoc, true);
+		FVector NewLoc = FMath::Lerp(ZigZagSegmentStart, TargetWp, ClampedAlpha);
+
+		// Ground-snap every frame so slopes/bumps never block forward travel (bSweep=false after ground trace!)
+		if (W)
+		{
+			FCollisionQueryParams GndParams(SCENE_QUERY_STAT(ZigZagStepGround), false, this);
+			if (ZigZagTargetActor.IsValid()) { GndParams.AddIgnoredActor(ZigZagTargetActor.Get()); }
+			FHitResult GndHit;
+			if (W->LineTraceSingleByChannel(GndHit, FVector(NewLoc.X, NewLoc.Y, NewLoc.Z + 260.f), FVector(NewLoc.X, NewLoc.Y, NewLoc.Z - 420.f), ECC_Visibility, GndParams))
+			{
+				const float CapHalf = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.0f;
+				NewLoc.Z = GndHit.ImpactPoint.Z + CapHalf + 4.0f;
+			}
+		}
+		SetActorLocation(NewLoc, false, nullptr, ETeleportType::TeleportPhysics);
 
 		if (ZigZagSegmentAlpha >= 1.0f)
 		{
