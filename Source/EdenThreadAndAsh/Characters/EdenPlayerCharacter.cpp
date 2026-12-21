@@ -426,10 +426,10 @@ void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObj
 
 	if (UWorld* W = GetWorld())
 	{
-		// Priority 1: Direct crosshair sphere-sweep along camera aim ray (3500 cm range)
+		// Priority 1: Direct crosshair sphere-sweep along camera aim ray (5500 cm range)
 		TArray<FHitResult> SweepHits;
 		FCollisionQueryParams SweepParams(SCENE_QUERY_STAT(ZigZagAimLock), false, this);
-		if (W->SweepMultiByChannel(SweepHits, AimOrigin, AimOrigin + AimDir * 3500.0f, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(130.0f), SweepParams))
+		if (W->SweepMultiByChannel(SweepHits, AimOrigin, AimOrigin + AimDir * 5500.0f, FQuat::Identity, ECC_Pawn, FCollisionShape::MakeSphere(180.0f), SweepParams))
 		{
 			for (const FHitResult& H : SweepHits)
 			{
@@ -443,7 +443,7 @@ void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObj
 					if (Boss->CurrentHealth <= 0.0f) { continue; }
 				}
 				const float Dist = FVector::Dist2D(MyLoc, HitAct->GetActorLocation());
-				if (Dist >= 100.0f && Dist <= 3500.0f)
+				if (Dist >= 100.0f && Dist <= 5500.0f)
 				{
 					BestEnemy = HitAct;
 					BestDist = Dist;
@@ -468,10 +468,10 @@ void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObj
 				}
 				const FVector ToTarget3D = (P->GetActorLocation() + FVector(0.f, 0.f, 50.f)) - AimOrigin;
 				const float Dist = FVector::Dist2D(MyLoc, P->GetActorLocation());
-				if (Dist < 100.0f || Dist > 3500.0f) { continue; }
+				if (Dist < 100.0f || Dist > 5500.0f) { continue; }
 				const float AimDot = FVector::DotProduct(ToTarget3D.GetSafeNormal(), AimDir);
-				if (AimDot < 0.50f) { continue; } // Must be roughly aimed at
-				const float Score = AimDot * 1000.0f - Dist * 0.08f;
+				if (AimDot < 0.45f) { continue; } // Must be roughly aimed at
+				const float Score = AimDot * 1000.0f - Dist * 0.05f;
 				if (Score > BestScore)
 				{
 					BestScore = Score;
@@ -490,10 +490,10 @@ void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObj
 				if (!A || A == this || !A->FindComponentByClass<UEdenDestructibleComponent>()) { continue; }
 				const FVector ToTarget3D = A->GetActorLocation() - AimOrigin;
 				const float Dist = FVector::Dist2D(MyLoc, A->GetActorLocation());
-				if (Dist < 140.0f || Dist > 2800.0f) { continue; }
+				if (Dist < 140.0f || Dist > 4500.0f) { continue; }
 				const float AimDot = FVector::DotProduct(ToTarget3D.GetSafeNormal(), AimDir);
-				if (AimDot < 0.72f) { continue; }
-				const float Score = AimDot * 1000.0f - Dist * 0.08f;
+				if (AimDot < 0.68f) { continue; }
+				const float Score = AimDot * 1000.0f - Dist * 0.05f;
 				if (Score > BestScore)
 				{
 					BestScore = Score;
@@ -512,9 +512,17 @@ void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObj
 		return;
 	}
 
-	// Open-field practice fallback: 1400 cm (~46 ft) straight along aim direction so forward blitz travel is unmistakable!
-	OutDistCm = 840.0f; // 8 steps (L-R-L-R-L-R-L-R) across ~28 ft
+	// Open-field practice fallback: 1800 cm (~60 ft) straight along aim direction so every step covers big forward ground!
+	OutDistCm = 1800.0f;
 	OutTargetPos = MyLoc + AimDirFlat * OutDistCm;
+}
+
+static int32 ComputeSensibleBlitzSteps(float DistCm)
+{
+	if (DistCm < 900.0f)  { return 3; }
+	if (DistCm < 1700.0f) { return 4; }
+	if (DistCm < 2900.0f) { return 5; }
+	return 6;
 }
 
 void AEdenPlayerCharacter::BuildZigZagWaypoints()
@@ -532,21 +540,23 @@ void AEdenPlayerCharacter::BuildZigZagWaypoints()
 	const FVector FwdDir = Dist2D > 10.0f ? (ToTarget / Dist2D) : GetActorForwardVector().GetSafeNormal2D();
 	const FVector RightDir = FVector::CrossProduct(FVector::UpVector, FwdDir).GetSafeNormal();
 
-	// Stop right in front of the enemy (105 cm) for the devastating sword/dagger strike
-	const float TravelDist = FMath::Max(160.0f, Dist2D - 105.0f);
+	// Always cover the full distance right up to the target's face (95 cm) regardless of how far away they are!
+	const float TravelDist = FMath::Max(200.0f, Dist2D - 95.0f);
 	const FVector EndLoc = StartLoc + FwdDir * TravelDist;
+	const float LateralWidth = FMath::Clamp(TravelDist * 0.14f, 165.0f, 260.0f);
 
 	ZigZagWaypoints.Reset();
-	const int32 Steps = FMath::Max(2, ZigZagRequiredSteps);
+	const int32 Steps = FMath::Max(3, ZigZagRequiredSteps);
 	const float CapHalf = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.0f;
 	FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(ZigZagGround), false, this);
 	if (ZigZagTargetActor.IsValid()) { TraceParams.AddIgnoredActor(ZigZagTargetActor.Get()); }
 
 	for (int32 i = 0; i < Steps; ++i)
 	{
+		// Evenly span the entire distance to the target so every Left/Right step covers major forward ground
 		const float Alpha = static_cast<float>(i + 1) / static_cast<float>(Steps + 1);
 		const float SideSign = (i % 2 == 0) ? -1.0f : 1.0f; // Left, Right, Left, Right...
-		FVector Point = FMath::Lerp(StartLoc, EndLoc, Alpha) + RightDir * (SideSign * 145.0f);
+		FVector Point = FMath::Lerp(StartLoc, EndLoc, Alpha) + RightDir * (SideSign * LateralWidth);
 
 		if (W)
 		{
@@ -587,7 +597,7 @@ void AEdenPlayerCharacter::BeginZigZagSlowMo()
 
 	// Re-lock aimed target right as slow-mo engages
 	FindZigZagBlitzTarget(ZigZagTargetLocation, ZigZagTargetActor, ZigZagTargetDistanceCm);
-	ZigZagRequiredSteps = FMath::Clamp(FMath::RoundToInt(ZigZagTargetDistanceCm / FMath::Max(40.0f, ZigZagStepDistanceCm)), 2, 8);
+	ZigZagRequiredSteps = ComputeSensibleBlitzSteps(ZigZagTargetDistanceCm);
 	ZigZagCompletedSteps = 0;
 	ZigZagLastInputSide = 0;
 	bZigZagStepMoving = false;
@@ -627,17 +637,13 @@ void AEdenPlayerCharacter::BeginZigZagSlowMo()
 		CameraBoom->CameraLagSpeed = 6.5f;
 	}
 
-	// Face the locked target immediately
+	// Face the locked target immediately (natural physical skill — zero magic circles!)
 	FVector FaceDir = ZigZagTargetLocation - GetActorLocation();
 	FaceDir.Z = 0.0f;
 	if (!FaceDir.IsNearlyZero())
 	{
 		SetActorRotation(FaceDir.GetSafeNormal().Rotation());
 	}
-
-	// Golden lightning surge around the character signaling slow-mo QTE start
-	AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::WindGustRings, GetActorLocation(), GetActorForwardVector(), 260.0f);
-	AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::FireboltBurst, GetActorLocation() + FVector(0.f, 0.f, 40.f), GetActorForwardVector(), 160.0f);
 }
 
 void AEdenPlayerCharacter::BeginZigZagExecution()
@@ -679,7 +685,6 @@ void AEdenPlayerCharacter::BeginZigZagExecution()
 	{
 		FollowCamera->SetFieldOfView(FMath::Min(102.0f, SavedCameraFOV + 8.0f));
 	}
-	AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::WindGustRings, ZigZagSegmentStart, GetActorForwardVector(), 300.0f);
 }
 
 void AEdenPlayerCharacter::ExecuteZigZagFinisherStrike()
@@ -714,11 +719,7 @@ void AEdenPlayerCharacter::ExecuteZigZagFinisherStrike()
 
 	if (W)
 	{
-		// Dramatic thunderclap / golden slash impact burst
-		AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::MeleeSlashArc, ImpactPoint, StrikeDir, 320.0f, FLinearColor(1.0f, 0.86f, 0.16f, 1.0f));
-		AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::WindGustRings, ImpactPoint, StrikeDir, 360.0f, FLinearColor(1.0f, 0.90f, 0.30f, 1.0f));
-
-		// Apply heavy damage + boss stagger to all enemies in cleave radius
+		// Apply heavy physical Sword/Dagger finisher damage + boss stagger to all enemies in cleave radius (zero magic circles!)
 		TArray<AActor*> HitActors;
 		TArray<TEnumAsByte<EObjectTypeQuery>> ObjTypes;
 		ObjTypes.Add(UEngineTypes::ConvertToObjectType(ECC_Pawn));
@@ -828,10 +829,6 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 			{
 				Move->MaxWalkSpeed = 160.0f;
 			}
-			if (W)
-			{
-				AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::WindGustRings, GetActorLocation(), GetActorForwardVector(), 160.0f);
-			}
 		}
 		return;
 	}
@@ -846,7 +843,7 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 		}
 		BlitzChargeElapsed += RealDelta;
 		FindZigZagBlitzTarget(ZigZagTargetLocation, ZigZagTargetActor, ZigZagTargetDistanceCm);
-		ZigZagRequiredSteps = FMath::Clamp(FMath::RoundToInt(ZigZagTargetDistanceCm / FMath::Max(40.0f, ZigZagStepDistanceCm)), 2, 8);
+		ZigZagRequiredSteps = ComputeSensibleBlitzSteps(ZigZagTargetDistanceCm);
 
 		if (BlitzChargeElapsed >= 0.50f)
 		{
@@ -946,21 +943,13 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 					bPaidZigZagStamina = true;
 				}
 
-				// Immediately launch this Forward-Left or Forward-Right slow-motion blitz leg!
+				// Immediately launch this Forward-Left or Forward-Right slow-motion blitz leg (natural physical skill — zero magic circles!)
 				ZigZagSegmentStart = GetActorLocation();
 				ZigZagActiveTargetWp = ZigZagWaypoints.IsValidIndex(ZigZagCompletedSteps)
 					? ZigZagWaypoints[ZigZagCompletedSteps]
-					: (ZigZagSegmentStart + GetActorForwardVector() * 140.0f + GetActorRightVector() * (CurrentSide * 130.0f));
+					: (ZigZagSegmentStart + GetActorForwardVector() * 420.0f + GetActorRightVector() * (CurrentSide * 180.0f));
 				ZigZagSegmentAlpha = 0.0f;
 				bZigZagStepMoving = true;
-
-				if (W)
-				{
-					FVector DashDir = (ZigZagActiveTargetWp - ZigZagSegmentStart).GetSafeNormal2D();
-					if (DashDir.IsNearlyZero()) { DashDir = GetActorForwardVector(); }
-					AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::WindGustRings, ZigZagSegmentStart, -DashDir, 220.0f);
-					AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::FireboltBurst, ZigZagSegmentStart + FVector(0.f, 0.f, 35.f), DashDir, 145.0f);
-				}
 
 				++ZigZagCompletedSteps;
 				// Small real-time rhythm bonus per step so you can enjoy each slow-mo flash!
@@ -1256,20 +1245,10 @@ void AEdenPlayerCharacter::PerformDodge()
 		Move->GroundFriction = 0.4f;
 	}
 
-	// Escalating Zenitsu Blitz burst speed (1950 -> 2450 cm/s on chained zig-zags!)
+	// Escalating Blitz Dash burst speed (1950 -> 2450 cm/s on chained dashes; natural physical skill, zero magic circles)
 	const float BlitzSpeed = 1950.0f + (BlitzComboCount - 1) * 165.0f;
 	const FVector LaunchVelocity = BlitzDir * BlitzSpeed + FVector(0.f, 0.f, 95.f);
 	LaunchCharacter(LaunchVelocity, true, true);
-
-	if (UWorld* W = GetWorld())
-	{
-		AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::WindGustRings, GetActorLocation() - BlitzDir * 45.0f, -BlitzDir, 240.0f + BlitzComboCount * 35.0f);
-		if (bSidewaysBlitz)
-		{
-			// Golden-electric flash spark at each zig-zag pivot point
-			AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::FireboltBurst, GetActorLocation(), BlitzDir, 130.0f);
-		}
-	}
 
 	GetWorldTimerManager().SetTimer(BlitzGravityTimerHandle, this, &AEdenPlayerCharacter::EndBlitzGravityDip, 0.20f, false);
 	// Snappy 0.28s cadence so spamming B+Left -> B+Right zig-zags fluidly until stamina runs low!
