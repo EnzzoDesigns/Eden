@@ -270,14 +270,17 @@ void AEdenMagicVfxActor::InitPreset(EEdenVfxPreset InPreset, const FVector& InDi
 		break;
 
 	case EEdenVfxPreset::ExplosionBurst:
+	{
 		Duration = 2.2f;
 		if (World)
 		{
 			if (FireImpactVfx) { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FireImpactVfx, Loc, FRotator::ZeroRotator, FVector(5.2f)); }
 			if (GravityVfx)    { UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, GravityVfx, Loc, FRotator::ZeroRotator, FVector(4.0f)); }
 		}
-		// 1. Blazing white-gold sky-to-ground beam flash (falling spark piercing the sky circles)
-		if (CylinderMesh && BasicShapeMat)
+		// 1. Blazing HDR unlit white-gold sky-to-ground ignition flash (NOT dull BasicShapeMaterial!)
+		UMaterialInterface* UnlitTranslucent = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Translucent.Widget3DPassThrough_Translucent"));
+		UTexture2D* WhiteSq = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+		if (CylinderMesh && UnlitTranslucent && WhiteSq)
 		{
 			SkyBeamMesh = NewObject<UStaticMeshComponent>(this, TEXT("ExplosionSkyBeam"));
 			SkyBeamMesh->SetStaticMesh(CylinderMesh);
@@ -286,39 +289,63 @@ void AEdenMagicVfxActor::InitPreset(EEdenVfxPreset InPreset, const FVector& InDi
 			SkyBeamMesh->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
 			SkyBeamMesh->SetRelativeLocation(FVector(0.f, 0.f, 820.f));
 			SkyBeamMesh->SetRelativeScale3D(FVector(1.4f, 1.4f, 16.5f));
-			SkyBeamMid = UMaterialInstanceDynamic::Create(BasicShapeMat, this);
+			SkyBeamMid = UMaterialInstanceDynamic::Create(UnlitTranslucent, this);
 			if (SkyBeamMid)
 			{
-				SkyBeamMid->SetVectorParameterValue(TEXT("Color"), FLinearColor(14.f, 10.f, 4.5f, 1.f));
+				SkyBeamMid->SetTextureParameterValue(TEXT("SlateUI"), WhiteSq);
+				SkyBeamMid->SetVectorParameterValue(TEXT("TintColorAndOpacity"), FLinearColor(16.f, 11.f, 3.5f, 1.f));
+				SkyBeamMid->SetScalarParameterValue(TEXT("OpacityFromTexture"), 1.0f);
 				SkyBeamMesh->SetMaterial(0, SkyBeamMid);
 			}
 			SkyBeamMesh->RegisterComponent();
 		}
-		// 2. Massive expanding Small Magic fireball dome (white-hot -> molten gold-orange -> crimson crust)
-		if (SphereMesh && BasicShapeMat)
+		// 2. True blazing HDR unlit Fireball (incandescent white-gold core + molten orange-crimson flame shell — NEVER a gray ball!)
+		if (SphereMesh && UnlitTranslucent && WhiteSq)
 		{
+			FireballMaxScale = FMath::Clamp(TargetRadiusCm / 58.0f, 5.5f, 11.5f);
+
+			FireballCoreSphere = NewObject<UStaticMeshComponent>(this, TEXT("ExplosionFireballCore"));
+			FireballCoreSphere->SetStaticMesh(SphereMesh);
+			FireballCoreSphere->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			FireballCoreSphere->SetCastShadow(false);
+			FireballCoreSphere->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
+			FireballCoreSphere->SetRelativeLocation(FVector(0.f, 0.f, 80.f));
+			FireballCoreSphere->SetRelativeScale3D(FVector(0.9f));
+			FireballCoreMid = UMaterialInstanceDynamic::Create(UnlitTranslucent, this);
+			if (FireballCoreMid)
+			{
+				FireballCoreMid->SetTextureParameterValue(TEXT("SlateUI"), WhiteSq);
+				FireballCoreMid->SetVectorParameterValue(TEXT("TintColorAndOpacity"), FLinearColor(18.f, 14.f, 5.f, 0.95f));
+				FireballCoreMid->SetScalarParameterValue(TEXT("OpacityFromTexture"), 1.0f);
+				FireballCoreSphere->SetMaterial(0, FireballCoreMid);
+			}
+			FireballCoreSphere->RegisterComponent();
+
 			FireballSphere = NewObject<UStaticMeshComponent>(this, TEXT("ExplosionFireball"));
 			FireballSphere->SetStaticMesh(SphereMesh);
 			FireballSphere->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			FireballSphere->SetCastShadow(false);
 			FireballSphere->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepRelativeTransform);
-			FireballSphere->SetRelativeLocation(FVector(0.f, 0.f, 70.f));
-			FireballSphere->SetRelativeScale3D(FVector(1.2f));
-			FireballMaxScale = FMath::Clamp(TargetRadiusCm / 52.0f, 6.5f, 14.0f);
-			FireballMid = UMaterialInstanceDynamic::Create(BasicShapeMat, this);
+			FireballSphere->SetRelativeLocation(FVector(0.f, 0.f, 80.f));
+			FireballSphere->SetRelativeScale3D(FVector(1.3f));
+			FireballMid = UMaterialInstanceDynamic::Create(UnlitTranslucent, this);
 			if (FireballMid)
 			{
-				FireballMid->SetVectorParameterValue(TEXT("Color"), FLinearColor(16.f, 12.f, 7.f, 1.f));
+				FireballMid->SetTextureParameterValue(TEXT("SlateUI"), WhiteSq);
+				FireballMid->SetVectorParameterValue(TEXT("TintColorAndOpacity"), FLinearColor(14.f, 4.8f, 0.35f, 0.72f));
+				FireballMid->SetScalarParameterValue(TEXT("OpacityFromTexture"), 1.0f);
 				FireballSphere->SetMaterial(0, FireballMid);
 			}
 			FireballSphere->RegisterComponent();
 		}
-		// 3. Blazing expanding ground shockwave ring + overhead flare circle
-		SpawnRunicDisc(TEXT("T_SmallMagic_SingularityRing.png"), FVector(0.f, 0.f, 28.f), FRotator::ZeroRotator, 2.5f, 15.0f, 65.f, FLinearColor(9.5f, 4.0f, 0.65f, 1.f));
-		SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(0.f, 0.f, 420.f), FRotator::ZeroRotator, 6.5f, 12.0f, -45.f, FLinearColor(9.5f, 5.2f, 2.2f, 1.f));
-		// 4. Billowing bright orange-gold fire plumes erupting outward and upward
-		SpawnTranslucentPlumes(FireSpriteMat, 12, TargetRadiusCm * 0.55f, 2.2f, 5.8f, 340.f);
+		// 3. Blazing expanding fiery ground shockwave ring + overhead flare circle
+		SpawnRunicDisc(TEXT("T_SmallMagic_SingularityRing.png"), FVector(0.f, 0.f, 28.f), FRotator::ZeroRotator, 2.5f, 15.0f, 65.f, FLinearColor(12.0f, 4.5f, 0.55f, 1.f));
+		SpawnRunicDisc(TEXT("T_SmallMagic_RunicCircle.png"), FVector(0.f, 0.f, 420.f), FRotator::ZeroRotator, 6.5f, 12.0f, -45.f, FLinearColor(11.0f, 5.5f, 1.8f, 1.f));
+		// 4. Dense billowing bright orange-gold fire plumes & dark ember smoke erupting into a real fireball!
+		SpawnTranslucentPlumes(FireSpriteMat, 18, TargetRadiusCm * 0.58f, 2.4f, 6.4f, 320.f);
+		SpawnTranslucentPlumes(SmokeSpriteMat, 8, TargetRadiusCm * 0.65f, 2.8f, 6.8f, 260.f);
 		break;
+	}
 
 	case EEdenVfxPreset::WindGustRings:
 		Duration = 0.65f;
@@ -396,34 +423,50 @@ void AEdenMagicVfxActor::Tick(float DeltaTime)
 		if (BeamT >= 1.f) { SkyBeamMesh->SetVisibility(false); }
 	}
 
-	// Animate expanding fiery fireball dome (white-hot -> molten gold-orange -> cooling crimson crust, climbs & shrinks)
+	// Animate expanding HDR unlit Fireball (incandescent white-gold core + molten orange-crimson outer shell)
 	if (FireballSphere)
 	{
-		const float Grow = FMath::Clamp(T / 0.28f, 0.f, 1.f);
-		const float Shrink = FMath::Clamp((T - 0.58f) / 0.42f, 0.f, 1.f);
+		const float Grow = FMath::Clamp(T / 0.26f, 0.f, 1.f);
+		const float Fade = FMath::Clamp((T - 0.42f) / 0.58f, 0.f, 1.f);
 		const float EaseGrow = 1.f - FMath::Pow(1.f - Grow, 3.f);
-		const float ScaleXY = FMath::Lerp(1.2f, FireballMaxScale, EaseGrow) * (1.f - 0.85f * Shrink * Shrink);
-		const float ScaleZ  = ScaleXY * FMath::Lerp(0.85f, 1.15f, Grow);
+		const float ScaleXY = FMath::Lerp(1.3f, FireballMaxScale, EaseGrow) * (1.f - 0.35f * Fade * Fade);
+		const float ScaleZ  = ScaleXY * FMath::Lerp(0.88f, 1.12f, Grow);
 		FireballSphere->SetRelativeScale3D(FVector(FMath::Max(0.05f, ScaleXY), FMath::Max(0.05f, ScaleXY), FMath::Max(0.05f, ScaleZ)));
-		FireballSphere->SetRelativeLocation(FVector(0.f, 0.f, 70.f + T * 340.f));
+		FireballSphere->SetRelativeLocation(FVector(0.f, 0.f, 80.f + T * 240.f));
+
+		if (FireballCoreSphere)
+		{
+			const float CoreScale = ScaleXY * FMath::Lerp(0.68f, 0.30f, T);
+			FireballCoreSphere->SetRelativeScale3D(FVector(FMath::Max(0.05f, CoreScale)));
+			FireballCoreSphere->SetRelativeLocation(FVector(0.f, 0.f, 80.f + T * 210.f));
+			if (FireballCoreMid)
+			{
+				const float CoreAlpha = FMath::Clamp(1.f - T * 1.45f, 0.f, 1.f);
+				const FLinearColor CoreCol = FLinearColor::LerpUsingHSV(FLinearColor(18.f, 14.f, 5.f, CoreAlpha), FLinearColor(14.f, 5.f, 0.4f, CoreAlpha), FMath::Clamp(T / 0.5f, 0.f, 1.f));
+				FireballCoreMid->SetVectorParameterValue(TEXT("TintColorAndOpacity"), CoreCol);
+			}
+			if (T > 0.70f) { FireballCoreSphere->SetVisibility(false); }
+		}
+
 		if (FireballMid)
 		{
+			const float ShellAlpha = FMath::Clamp((1.f - Fade) * 0.72f, 0.f, 0.72f);
 			FLinearColor Col;
 			if (T < 0.25f)
 			{
-				Col = FLinearColor::LerpUsingHSV(FLinearColor(16.f, 13.f, 8.f, 1.f), FLinearColor(11.f, 4.2f, 0.45f, 1.f), T / 0.25f);
+				Col = FLinearColor::LerpUsingHSV(FLinearColor(16.f, 9.5f, 2.2f, ShellAlpha), FLinearColor(13.f, 4.0f, 0.28f, ShellAlpha), T / 0.25f);
 			}
 			else if (T < 0.65f)
 			{
-				Col = FLinearColor::LerpUsingHSV(FLinearColor(11.f, 4.2f, 0.45f, 1.f), FLinearColor(5.0f, 0.65f, 0.08f, 1.f), (T - 0.25f) / 0.40f);
+				Col = FLinearColor::LerpUsingHSV(FLinearColor(13.f, 4.0f, 0.28f, ShellAlpha), FLinearColor(7.5f, 1.1f, 0.10f, ShellAlpha), (T - 0.25f) / 0.40f);
 			}
 			else
 			{
-				Col = FLinearColor::LerpUsingHSV(FLinearColor(5.0f, 0.65f, 0.08f, 1.f), FLinearColor(0.35f, 0.06f, 0.02f, 1.f), (T - 0.65f) / 0.35f);
+				Col = FLinearColor::LerpUsingHSV(FLinearColor(7.5f, 1.1f, 0.10f, ShellAlpha), FLinearColor(2.2f, 0.22f, 0.03f, 0.f), (T - 0.65f) / 0.35f);
 			}
-			FireballMid->SetVectorParameterValue(TEXT("Color"), Col);
+			FireballMid->SetVectorParameterValue(TEXT("TintColorAndOpacity"), Col);
 		}
-		if (Shrink >= 0.98f) { FireballSphere->SetVisibility(false); }
+		if (Fade >= 0.98f) { FireballSphere->SetVisibility(false); }
 	}
 
 	FVector CamLoc = FVector::ZeroVector;

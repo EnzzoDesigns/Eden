@@ -45,7 +45,19 @@ protected:
 	TObjectPtr<UStaticMeshComponent> EnergyRingMesh;
 
 	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UStaticMeshComponent> EnergyRingTopMesh;
+
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UStaticMeshComponent> LensingHaloMesh;
+
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UStaticMeshComponent> LensingInnerRimMesh;
+
+	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UStaticMeshComponent> InnerPhotonRing;
+
+	UPROPERTY(VisibleAnywhere)
+	TObjectPtr<UStaticMeshComponent> InnerPhotonTopMesh;
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UStaticMeshComponent> UpperRuneRing;
@@ -67,6 +79,9 @@ protected:
 private:
 	void ApplyPull();
 	void HandleAutoRelease();
+	void ConsumeAndArchiveActor(AActor* Target);
+
+	TSet<TWeakObjectPtr<AActor>> ArchivedActors;
 
 	float Radius = 800.0f;
 	float Duration = 6.0f;

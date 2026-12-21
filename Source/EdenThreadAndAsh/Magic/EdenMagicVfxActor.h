@@ -81,6 +81,8 @@ private:
 	// Explosion fireball dome + sky-to-ground beam flash
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> FireballSphere;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> FireballMid;
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> FireballCoreSphere;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> FireballCoreMid;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> SkyBeamMesh;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> SkyBeamMid;
 	float FireballMaxScale = 10.0f;

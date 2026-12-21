@@ -2,6 +2,7 @@
 #include "Magic/EnzzoMagicRules.h"
 #include "Magic/EnzzoMagicStatusComponent.h"
 #include "Magic/EdenMagicVfxActor.h"
+#include "Characters/EdenPlayerCharacter.h"
 #include "Environment/EdenDestructibleComponent.h"
 #include "Environment/EdenDestructionManagerSubsystem.h"
 #include "Components/PrimitiveComponent.h"
@@ -9,9 +10,12 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -36,28 +40,65 @@ AEnzzoGravityField::AEnzzoGravityField()
 		CoreMesh->SetStaticMesh(SphereFinder.Object);
 	}
 
-	// Flip Singularity planes Roll+180 so their +Z glowing front-face points DOWN toward the player/camera!
+	// Paired double-sided horizontal Accretion Disc (bottom + top faces so it glows from above, below & eye-level!)
 	EnergyRingMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SingularityRing"));
 	EnergyRingMesh->SetupAttachment(RootComponent);
 	EnergyRingMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	EnergyRingMesh->SetCastShadow(false);
-	EnergyRingMesh->SetRelativeRotation(FRotator(14.0f, 0.0f, 170.0f));
-	EnergyRingMesh->SetRelativeScale3D(FVector(7.5f, 7.5f, 1.0f));
+	EnergyRingMesh->SetRelativeRotation(FRotator(10.0f, 0.0f, 172.0f));
+	EnergyRingMesh->SetRelativeScale3D(FVector(8.2f, 8.2f, 1.0f));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneFinder(TEXT("/Engine/BasicShapes/Plane.Plane"));
 	if (PlaneFinder.Succeeded())
 	{
 		EnergyRingMesh->SetStaticMesh(PlaneFinder.Object);
 	}
 
+	EnergyRingTopMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("SingularityRingTop"));
+	EnergyRingTopMesh->SetupAttachment(RootComponent);
+	EnergyRingTopMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	EnergyRingTopMesh->SetCastShadow(false);
+	EnergyRingTopMesh->SetRelativeRotation(FRotator(10.0f, 0.0f, -8.0f));
+	EnergyRingTopMesh->SetRelativeScale3D(FVector(8.2f, 8.2f, 1.0f));
+	if (PlaneFinder.Succeeded())
+	{
+		EnergyRingTopMesh->SetStaticMesh(PlaneFinder.Object);
+	}
+
+	// Camera-billboarded Gravitational Lensing Einstein Ring + bright bent-light inner rim (Interstellar / Small Magic look!)
+	LensingHaloMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LensingHalo"));
+	LensingHaloMesh->SetupAttachment(RootComponent);
+	LensingHaloMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	LensingHaloMesh->SetCastShadow(false);
+	LensingHaloMesh->SetRelativeScale3D(FVector(4.6f, 4.6f, 1.0f));
+	if (PlaneFinder.Succeeded()) { LensingHaloMesh->SetStaticMesh(PlaneFinder.Object); }
+
+	LensingInnerRimMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LensingInnerRim"));
+	LensingInnerRimMesh->SetupAttachment(RootComponent);
+	LensingInnerRimMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	LensingInnerRimMesh->SetCastShadow(false);
+	LensingInnerRimMesh->SetRelativeScale3D(FVector(2.85f, 2.85f, 1.0f));
+	if (PlaneFinder.Succeeded()) { LensingInnerRimMesh->SetStaticMesh(PlaneFinder.Object); }
+
 	InnerPhotonRing = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("InnerPhotonRing"));
 	InnerPhotonRing->SetupAttachment(RootComponent);
 	InnerPhotonRing->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	InnerPhotonRing->SetCastShadow(false);
-	InnerPhotonRing->SetRelativeRotation(FRotator(-18.0f, 0.0f, 192.0f));
-	InnerPhotonRing->SetRelativeScale3D(FVector(3.4f, 3.4f, 1.0f));
+	InnerPhotonRing->SetRelativeRotation(FRotator(-16.0f, 0.0f, 192.0f));
+	InnerPhotonRing->SetRelativeScale3D(FVector(3.8f, 3.8f, 1.0f));
 	if (PlaneFinder.Succeeded())
 	{
 		InnerPhotonRing->SetStaticMesh(PlaneFinder.Object);
+	}
+
+	InnerPhotonTopMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("InnerPhotonTop"));
+	InnerPhotonTopMesh->SetupAttachment(RootComponent);
+	InnerPhotonTopMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	InnerPhotonTopMesh->SetCastShadow(false);
+	InnerPhotonTopMesh->SetRelativeRotation(FRotator(-16.0f, 0.0f, 12.0f));
+	InnerPhotonTopMesh->SetRelativeScale3D(FVector(3.8f, 3.8f, 1.0f));
+	if (PlaneFinder.Succeeded())
+	{
+		InnerPhotonTopMesh->SetStaticMesh(PlaneFinder.Object);
 	}
 
 	// Small Magic hole.js: level rune circle above the hole and one below (front-face down toward player)
@@ -121,40 +162,46 @@ void AEnzzoGravityField::BeginPlay()
 
 	if (CoreMesh)
 	{
-		// Pitch-black event horizon core (explicit BasicShapeMaterial so it never shows WorldGrid checkerboard!)
-		CoreMesh->SetRelativeScale3D(FVector(1.45f));
-		if (UMaterialInterface* BaseShapeMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")))
+		// True UNLIT pitch-black event horizon void (absorbs 100% of light, zero gray specular reflection!)
+		CoreMesh->SetRelativeScale3D(FVector(1.65f));
+		UMaterialInterface* UnlitMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Translucent.Widget3DPassThrough_Translucent"));
+		UTexture2D* WhiteTex = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+		if (UnlitMat && WhiteTex)
 		{
-			if (UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(BaseShapeMat, this))
+			if (UMaterialInstanceDynamic* Mat = UMaterialInstanceDynamic::Create(UnlitMat, this))
 			{
-				Mat->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.0f, 0.0f, 0.0f, 1.0f));
+				Mat->SetTextureParameterValue(TEXT("SlateUI"), WhiteTex);
+				Mat->SetVectorParameterValue(TEXT("TintColorAndOpacity"), FLinearColor(0.0f, 0.0f, 0.0f, 1.0f));
+				Mat->SetScalarParameterValue(TEXT("OpacityFromTexture"), 1.0f);
 				CoreMesh->SetMaterial(0, Mat);
 			}
 		}
 	}
-	if (EnergyRingMesh)
+	if (UMaterialInstanceDynamic* AccretionMat = AEdenMagicVfxActor::CreateRunicCircleMaterial(this, TEXT("T_SmallMagic_SingularityRing.png"), FLinearColor(6.8f, 2.2f, 12.5f, 1.0f)))
 	{
-		if (UMaterialInstanceDynamic* AccretionMat = AEdenMagicVfxActor::CreateRunicCircleMaterial(this, TEXT("T_SmallMagic_SingularityRing.png"), FLinearColor(5.2f, 1.4f, 9.5f, 1.0f)))
+		if (EnergyRingMesh)    { EnergyRingMesh->SetMaterial(0, AccretionMat);    EnergyRingMesh->SetVisibility(true); }
+		if (EnergyRingTopMesh) { EnergyRingTopMesh->SetMaterial(0, AccretionMat); EnergyRingTopMesh->SetVisibility(true); }
+	}
+	if (LensingHaloMesh)
+	{
+		if (UMaterialInstanceDynamic* LensMat = AEdenMagicVfxActor::CreateRunicCircleMaterial(this, TEXT("T_SmallMagic_SingularityRing.png"), FLinearColor(9.5f, 4.5f, 16.0f, 0.95f)))
 		{
-			EnergyRingMesh->SetMaterial(0, AccretionMat);
-			EnergyRingMesh->SetVisibility(true);
-		}
-		else
-		{
-			EnergyRingMesh->SetVisibility(false);
+			LensingHaloMesh->SetMaterial(0, LensMat);
+			LensingHaloMesh->SetVisibility(true);
 		}
 	}
-	if (InnerPhotonRing)
+	if (LensingInnerRimMesh)
 	{
-		if (UMaterialInstanceDynamic* PhotonMat = AEdenMagicVfxActor::CreateRunicCircleMaterial(this, TEXT("T_SmallMagic_RunicCircle.png"), FLinearColor(7.0f, 3.8f, 9.8f, 1.0f)))
+		if (UMaterialInstanceDynamic* RimMat = AEdenMagicVfxActor::CreateRunicCircleMaterial(this, TEXT("T_SmallMagic_SingularityRing.png"), FLinearColor(16.0f, 12.5f, 20.0f, 1.0f)))
 		{
-			InnerPhotonRing->SetMaterial(0, PhotonMat);
-			InnerPhotonRing->SetVisibility(true);
+			LensingInnerRimMesh->SetMaterial(0, RimMat);
+			LensingInnerRimMesh->SetVisibility(true);
 		}
-		else
-		{
-			InnerPhotonRing->SetVisibility(false);
-		}
+	}
+	if (UMaterialInstanceDynamic* PhotonMat = AEdenMagicVfxActor::CreateRunicCircleMaterial(this, TEXT("T_SmallMagic_RunicCircle.png"), FLinearColor(8.0f, 4.5f, 14.0f, 0.95f)))
+	{
+		if (InnerPhotonRing)    { InnerPhotonRing->SetMaterial(0, PhotonMat);    InnerPhotonRing->SetVisibility(true); }
+		if (InnerPhotonTopMesh) { InnerPhotonTopMesh->SetMaterial(0, PhotonMat); InnerPhotonTopMesh->SetVisibility(true); }
 	}
 	if (UpperRuneRing)
 	{
@@ -232,13 +279,25 @@ void AEnzzoGravityField::ApplyPull()
 		return;
 	}
 
-	if (EnergyRingMesh)
+	if (EnergyRingMesh)    { EnergyRingMesh->AddLocalRotation(FRotator(0.0f, 26.0f, 0.0f)); }
+	if (EnergyRingTopMesh) { EnergyRingTopMesh->AddLocalRotation(FRotator(0.0f, -26.0f, 0.0f)); }
+	if (InnerPhotonRing)   { InnerPhotonRing->AddLocalRotation(FRotator(0.0f, -44.0f, 0.0f)); }
+	if (InnerPhotonTopMesh){ InnerPhotonTopMesh->AddLocalRotation(FRotator(0.0f, 44.0f, 0.0f)); }
+
+	// Billboard the Gravitational Lensing Einstein Ring + White-Violet Rim toward the camera every pull tick
+	// so bent light visibly wraps around the pitch-black event horizon from ANY viewing angle!
+	if (APlayerController* PC = UGameplayStatics::GetPlayerController(World, 0))
 	{
-		EnergyRingMesh->AddLocalRotation(FRotator(0.0f, 24.0f, 0.0f));
-	}
-	if (InnerPhotonRing)
-	{
-		InnerPhotonRing->AddLocalRotation(FRotator(0.0f, -42.0f, 0.0f));
+		FVector CamLoc;
+		FRotator CamRot;
+		PC->GetPlayerViewPoint(CamLoc, CamRot);
+		const FVector ToCam = (CamLoc - GetActorLocation()).GetSafeNormal();
+		if (!ToCam.IsNearlyZero())
+		{
+			const FRotator BillboardRot = FRotationMatrix::MakeFromZ(ToCam).Rotator();
+			if (LensingHaloMesh)     { LensingHaloMesh->SetWorldRotation(BillboardRot); }
+			if (LensingInnerRimMesh) { LensingInnerRimMesh->SetWorldRotation(BillboardRot); }
+		}
 	}
 	if (UpperRuneRing)
 	{
@@ -283,7 +342,7 @@ void AEnzzoGravityField::ApplyPull()
 	for (const FOverlapResult& H : Hits)
 	{
 		AActor* A = H.GetActor();
-		if (!A || A == GetOwner() || Seen.Contains(A))
+		if (!A || A == GetOwner() || A->IsA(AEdenPlayerCharacter::StaticClass()) || Seen.Contains(A) || ArchivedActors.Contains(A))
 		{
 			continue;
 		}
@@ -291,18 +350,34 @@ void AEnzzoGravityField::ApplyPull()
 
 		const FVector Delta = Center - A->GetActorLocation();
 		const float Dist = Delta.Size();
-		if (Dist < 45.0f || Dist > Radius)
+		if (Dist > Radius)
 		{
 			continue;
 		}
-		const float Falloff = FEnzzoMagicRules::BlastFalloff(Dist, Radius);
-		const FVector Dir = Delta / Dist;
+
+		// Event Horizon Devour: anything sucked into the core (< 125 cm) is consumed & archived cleanly (never comes back out!)
+		if (Dist < 125.0f)
+		{
+			ConsumeAndArchiveActor(A);
+			continue;
+		}
+
+		const float Falloff = FMath::Max(0.25f, FEnzzoMagicRules::BlastFalloff(Dist, Radius));
+		const FVector Dir = Delta / FMath::Max(1.0f, Dist);
+
+		// Spaghettification shrink as objects/enemies approach the event horizon (< 260 cm)
+		if (Dist < 260.0f && (A->IsA<APawn>() || (H.GetComponent() && H.GetComponent()->IsSimulatingPhysics())))
+		{
+			const float ShrinkAlpha = FMath::Clamp((Dist - 125.0f) / 135.0f, 0.12f, 1.0f);
+			A->SetActorScale3D(FVector(FMath::Lerp(0.12f, 1.0f, ShrinkAlpha)));
+		}
 
 		if (ACharacter* C = Cast<ACharacter>(A))
 		{
 			if (C->GetCharacterMovement())
 			{
-				C->LaunchCharacter(Dir * (380.0f * Falloff) + FVector(0.f, 0.f, 75.f * Falloff), false, false);
+				// Direct relentless inward pull straight into the black hole (no wild orbiting/flinging)
+				C->LaunchCharacter(Dir * (640.0f * Falloff) + FVector(0.f, 0.f, 45.f * Falloff), true, true);
 				UEnzzoMagicStatusComponent* Status = C->FindComponentByClass<UEnzzoMagicStatusComponent>();
 				if (!Status)
 				{
@@ -312,29 +387,83 @@ void AEnzzoGravityField::ApplyPull()
 				}
 				if (Status)
 				{
-					Status->ApplySlow(0.65f, 0.25f);
+					Status->ApplySlow(0.75f, 0.30f);
 				}
 			}
 		}
 		else if (UPrimitiveComponent* P = H.GetComponent(); P && P->IsSimulatingPhysics())
 		{
 			P->WakeRigidBody();
-			// Pull toward center + slight orbital swirl for vortex feel
-			const FVector Tangential = FVector::CrossProduct(FVector::UpVector, Dir).GetSafeNormal();
-			const FVector PullVel = (Dir * 1100.0f + Tangential * 320.0f) * Falloff;
-			P->AddImpulse(PullVel * 0.22f, NAME_None, true);
+			// Pull straight into the singularity core so debris is devoured instead of spinning wildly
+			const FVector PullVel = Dir * (1350.0f * Falloff);
+			P->SetPhysicsLinearVelocity(PullVel * 0.45f + P->GetPhysicsLinearVelocity() * 0.55f, false);
 		}
 
 		if (SingDestMgr && !A->IsA<APawn>())
 		{
 			FEdenEnvDamageEvent GravEv;
 			GravEv.Channel = EEdenDamageChannel::Gravity;
-			GravEv.RawAmount = 0.08f * Falloff;
+			GravEv.RawAmount = 0.12f * Falloff;
 			GravEv.Origin = Center;
 			GravEv.Direction = Dir;
 			SingDestMgr->ApplyMagicOrWeaponImpact(A, GravEv);
 		}
 	}
+}
+
+void AEnzzoGravityField::ConsumeAndArchiveActor(AActor* Target)
+{
+	if (!Target || Target == GetOwner() || Target->IsA(AEdenPlayerCharacter::StaticClass()) || ArchivedActors.Contains(Target))
+	{
+		return;
+	}
+	// Never archive huge static landscape/world architecture — only pawns/enemies & movable physics props!
+	const bool bIsEnemyOrPawn = Target->IsA(APawn::StaticClass()) || Target->GetClass()->GetName().Contains(TEXT("Enemy"));
+	bool bHasSimPhysics = false;
+	TArray<UPrimitiveComponent*> Prims;
+	Target->GetComponents<UPrimitiveComponent>(Prims);
+	for (UPrimitiveComponent* P : Prims)
+	{
+		if (P && P->IsSimulatingPhysics())
+		{
+			bHasSimPhysics = true;
+			break;
+		}
+	}
+	if (!bIsEnemyOrPawn && !bHasSimPhysics)
+	{
+		return;
+	}
+
+	ArchivedActors.Add(Target);
+
+	// 1) Register lethal kill damage for enemies/bosses
+	if (bIsEnemyOrPawn)
+	{
+		AController* InstCtrl = Cast<APawn>(GetOwner()) ? Cast<APawn>(GetOwner())->GetController() : nullptr;
+		UGameplayStatics::ApplyDamage(Target, 99999.0f, InstCtrl, this, nullptr);
+	}
+
+	// 2) Cleanly archive/deactivate in-place (zero GC/rebuild CPU spike, 0.00 ms tick/physics cost, never comes back out!)
+	if (ACharacter* C = Cast<ACharacter>(Target))
+	{
+		if (UCharacterMovementComponent* Move = C->GetCharacterMovement())
+		{
+			Move->StopMovementImmediately();
+			Move->DisableMovement();
+		}
+	}
+	for (UPrimitiveComponent* P : Prims)
+	{
+		if (P)
+		{
+			if (P->IsSimulatingPhysics()) { P->SetSimulatePhysics(false); }
+			P->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+	}
+	Target->SetActorHiddenInGame(true);
+	Target->SetActorEnableCollision(false);
+	Target->SetActorTickEnabled(false);
 }
 
 void AEnzzoGravityField::HandleAutoRelease()
@@ -376,31 +505,17 @@ void AEnzzoGravityField::ReleaseAndFling(float PowerMultiplier)
 		for (const FOverlapResult& H : Hits)
 		{
 			AActor* A = H.GetActor();
-			if (!A || A == GetOwner() || Seen.Contains(A))
+			if (!A || A == GetOwner() || A->IsA(AEdenPlayerCharacter::StaticClass()) || Seen.Contains(A) || ArchivedActors.Contains(A))
 			{
 				continue;
 			}
 			Seen.Add(A);
 
-			FVector Out = A->GetActorLocation() - Center;
-			const float Dist = Out.Size();
-			const float Strength = FMath::Max(0.35f, FEnzzoMagicRules::BlastFalloff(Dist, EffectiveRadius));
-			if (Dist < 10.0f)
+			const float Dist = FVector::Dist(A->GetActorLocation(), Center);
+			// Final implosion: anything sucked close (< 300 cm) is permanently devoured/archived — never flung back out!
+			if (Dist < 300.0f)
 			{
-				Out = FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0.5f);
-			}
-			Out.Normalize();
-			Out.Z += 0.45f;
-			Out.Normalize();
-
-			if (ACharacter* C = Cast<ACharacter>(A))
-			{
-				C->LaunchCharacter(Out * (FlingSpeedCm * 0.65f * Strength * Mult) + FVector(0.f, 0.f, 220.f * Mult), true, true);
-			}
-			else if (UPrimitiveComponent* P = H.GetComponent(); P && P->IsSimulatingPhysics())
-			{
-				P->WakeRigidBody();
-				P->SetPhysicsLinearVelocity(Out * (FlingSpeedCm * Strength * Mult), false);
+				ConsumeAndArchiveActor(A);
 			}
 		}
 
