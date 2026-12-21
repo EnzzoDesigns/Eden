@@ -26,8 +26,9 @@ AEdenArrowProjectile::AEdenArrowProjectile()
 	CollisionComp = CreateDefaultSubobject<USphereComponent>(TEXT("SphereComp"));
 	CollisionComp->InitSphereRadius(10.0f);
 	CollisionComp->SetCollisionProfileName(TEXT("BlockAllDynamic"));
-	// Keep overlap events OFF during FinishSpawningActor so BP_EdenArrowProjectile's ReceiveActorBeginOverlap -> DestroyActor
-	// can NEVER fire synchronously during SpawnActor before BP_EdenHUD sets EffectId & ChargedDamage!
+	// Start with NoCollision during FinishSpawningActor so neither SpawnCollisionHandling nor Blueprint
+	// OnComponentHit/OnActorBeginOverlap can EVER destroy the actor before BP_EdenHUD sets EffectId & ChargedDamage!
+	CollisionComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	CollisionComp->SetGenerateOverlapEvents(false);
 	CollisionComp->OnComponentHit.AddDynamic(this, &AEdenArrowProjectile::OnHit);
 	RootComponent = CollisionComp;
@@ -138,6 +139,7 @@ void AEdenArrowProjectile::BeginPlay()
 					Self->bSpawnSettled = true;
 					if (Self->CollisionComp)
 					{
+						Self->CollisionComp->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 						Self->CollisionComp->SetGenerateOverlapEvents(true);
 					}
 				}
