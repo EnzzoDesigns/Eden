@@ -310,11 +310,13 @@ bool UEdenDestructionManagerSubsystem::IsEligibleForAutoDestruction(
 	UStaticMeshComponent* SMC = Actor->FindComponentByClass<UStaticMeshComponent>();
 	if (!SMC || !SMC->GetStaticMesh()) { return false; }
 
-	// Skip massive terrain / floor / skybox / landscape-scale meshes so we never delete the ground
+	// Skip massive terrain / floor / skybox / landscape-scale meshes so we never delete the ground,
+	// while allowing full enemy-camp walls, towers, war tents, and ruin structures (up to 3600cm) in FullDestruction zones
 	const FBoxSphereBounds Bounds = SMC->Bounds;
 	const FVector Ext = Bounds.BoxExtent;
 	const float MaxDim = Ext.GetMax();
-	if (MaxDim > 1800.0f || (Ext.X > 1200.0f && Ext.Y > 1200.0f && Ext.Z < 120.0f))
+	const float MaxAllowedExtent = (Policy == EEdenDestructionPolicy::FullDestruction) ? 3600.0f : 1800.0f;
+	if (MaxDim > MaxAllowedExtent || (Ext.X > 1400.0f && Ext.Y > 1400.0f && Ext.Z < 140.0f))
 	{
 		return false;
 	}
@@ -406,7 +408,16 @@ FEdenEnvDamageResult UEdenDestructionManagerSubsystem::ApplyMagicOrWeaponImpact(
 	UEdenDestructibleComponent* DynamicComp = NewObject<UEdenDestructibleComponent>(HitActor, TEXT("RuntimeAutoDestructible"));
 	if (!DynamicComp) { return Result; }
 
-	DynamicComp->ConfigureMaterial(AutoMat, AutoHp, FIntVector(2, 2, 2), true);
+	// Scale fracture grid by real asset size (2x2x2 for props/tents, 3x2x3 for fortress walls & towers; MAX_FRAGMENTS=60 enforced globally)
+	FIntVector Grid(2, 2, 2);
+	if (UStaticMeshComponent* SMC = HitActor->FindComponentByClass<UStaticMeshComponent>())
+	{
+		if (SMC->Bounds.BoxExtent.GetMax() > 350.0f)
+		{
+			Grid = FIntVector(3, 2, 3);
+		}
+	}
+	DynamicComp->ConfigureMaterial(AutoMat, AutoHp, Grid, true);
 	DynamicComp->bHideInsteadOfDestroy = true; // Safe restoration when leaving region or timer expires
 	DynamicComp->RegionId = RegionId;
 	DynamicComp->ResetPolicy = ResetPolicy;
