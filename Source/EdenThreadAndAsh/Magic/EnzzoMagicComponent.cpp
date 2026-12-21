@@ -1,4 +1,5 @@
 #include "Magic/EnzzoMagicComponent.h"
+#include "Input/EdenHaptics.h"
 #include "Magic/EnzzoMagicProjectile.h"
 #include "Magic/EnzzoGravityField.h"
 #include "Magic/EnzzoGrimoireActor.h"
@@ -758,6 +759,7 @@ bool UEnzzoMagicComponent::FireFirebolt()
 
 	if (!FireboltMontage) { /* fallback handled by constructor */ }
 	Cooldowns[0] = FEnzzoMagicLabConfig::FireboltCooldown;
+	FEdenHaptics::PlayForActor(GetOwner(), EEdenHapticProfile::SpellCastLight);
 	KickTimer = 0.25f;
 	FireboltHandCircleTimer = 0.78f;
 	EnsureVisualHelpers();
@@ -813,6 +815,7 @@ bool UEnzzoMagicComponent::FireFireboltBurstShot()
 	}
 
 	ConsumeMP(FireboltBurstMPCost);
+	FEdenHaptics::PlayForActor(GetOwner(), EEdenHapticProfile::SpellCastLight, 0.72f);
 	KickTimer = 0.14f;
 	FireboltHandCircleTimer = 0.35f;
 	EnsureVisualHelpers();
@@ -909,6 +912,7 @@ void UEnzzoMagicComponent::EndCharge()
 	Params.RadiusM *= FMath::Lerp(1.0f, 1.28f, FMath::Clamp((PowerMult - 1.0f) / 0.85f, 0.0f, 1.0f));
 	if (LaunchLabProjectile(EEnzzoMagicLabSpell::ChargedBlast, Params, FEnzzoMagicLabConfig::BlastLifeSec))
 	{
+		FEdenHaptics::PlayForActor(GetOwner(), (bPerfect || Level > 0.65f) ? EEdenHapticProfile::HeavyExplosion : EEdenHapticProfile::BowHeavyShot);
 		Cooldowns[2] = FEnzzoMagicLabConfig::ChargedBlastCooldown;
 		KickTimer = 0.35f;
 		SetState(EEnzzoCastState::Release);
@@ -1994,6 +1998,7 @@ void UEnzzoMagicComponent::DetonateExplosion()
 
 	if (AEdenPlayerCharacter* Player = Cast<AEdenPlayerCharacter>(OwnerActor))
 	{
+		FEdenHaptics::PlayForActor(Player, EEdenHapticProfile::HeavyExplosion);
 		if (ExplosionStaminaCost > 0.0f)
 		{
 			Player->CurrentStamina = FMath::Max(0.0f, Player->CurrentStamina - ExplosionStaminaCost);

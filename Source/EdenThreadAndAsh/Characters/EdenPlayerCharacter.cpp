@@ -8,6 +8,7 @@
 #include "GameFramework/WorldSettings.h"
 #include "Animation/AnimMontage.h"
 #include "Misc/App.h"
+#include "Input/EdenHaptics.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -707,7 +708,8 @@ void AEdenPlayerCharacter::BeginZigZagSlowMo()
 	SetBlitzCrouchPose(true, 32.0f);
 	SetBlitzSpeedBlur(true, 0.85f);
 
-	// Initial burst of live crackling lightning off the character's body!
+	// Initial burst of live crackling lightning off the character's body + deep slow-mo haptic thump!
+	FEdenHaptics::PlayForActor(this, EEdenHapticProfile::ZigZagSlowMoEngage);
 	for (int32 k = 0; k < 4; ++k)
 	{
 		AEdenLightningStreakActor::SpawnBodyAuraArc(W, this, 0.28f);
@@ -793,7 +795,8 @@ void AEdenPlayerCharacter::ExecuteZigZagFinisherStrike()
 		}
 	}
 
-	// Play heavy Sword / Dagger Charged Attack montage (native SK_Mannequin)
+	// Play heavy Sword / Dagger Charged Attack montage (native SK_Mannequin) + heavy thunderclap haptic!
+	FEdenHaptics::PlayForActor(this, EEdenHapticProfile::ZigZagFinisher);
 	if (UAnimMontage* HeavyMontage = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Combat/AM_Mannequin_ChargedAttack.AM_Mannequin_ChargedAttack")))
 	{
 		PlayAnimMontage(HeavyMontage, 1.35f);
@@ -948,6 +951,7 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 		{
 			BlitzArcSpawnAccum = 0.0f;
 			AEdenLightningStreakActor::SpawnBodyAuraArc(W, this, 0.18f);
+			FEdenHaptics::PlayForActor(this, EEdenHapticProfile::ZigZagChargePulse, FMath::Lerp(0.55f, 1.35f, FMath::Clamp(BlitzChargeElapsed / 0.50f, 0.0f, 1.0f)));
 		}
 		FindZigZagBlitzTarget(ZigZagTargetLocation, ZigZagTargetActor, ZigZagTargetDistanceCm);
 		ZigZagRequiredSteps = ComputeSensibleBlitzSteps(ZigZagTargetDistanceCm);
@@ -1061,6 +1065,7 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 				}
 
 				// Immediately launch this Forward-Left or Forward-Right slow-motion blitz leg (natural physical skill — zero magic circles!)
+				FEdenHaptics::PlayForActor(this, CurrentSide < 0 ? EEdenHapticProfile::ZigZagStepLeft : EEdenHapticProfile::ZigZagStepRight);
 				ZigZagSegmentStart = GetActorLocation();
 				ZigZagActiveTargetWp = ZigZagWaypoints.IsValidIndex(ZigZagCompletedSteps)
 					? ZigZagWaypoints[ZigZagCompletedSteps]
@@ -1181,6 +1186,7 @@ void AEdenPlayerCharacter::HandleFaceXReleased()
 	}
 	if (CurrentStamina < 30.0f) { return; }
 	CurrentStamina -= 30.0f;
+	FEdenHaptics::PlayForActor(this, EEdenHapticProfile::BowHeavyShot);
 	SpawnArrow(0.8f * ChargeMult, 1.0f, -12.0f);
 	SpawnArrow(1.0f * ChargeMult, 1.0f, 0.0f);
 	SpawnArrow(0.8f * ChargeMult, 1.0f, 12.0f);
@@ -1234,6 +1240,7 @@ void AEdenPlayerCharacter::HandleFaceYReleased()
 	}
 	if (CurrentStamina < 40.0f) { return; }
 	CurrentStamina -= 40.0f;
+	FEdenHaptics::PlayForActor(this, EEdenHapticProfile::BowHeavyShot, 1.15f);
 	SpawnArrow(2.5f * ChargeMult, 1.5f, 0.0f);
 }
 
@@ -1301,6 +1308,7 @@ void AEdenPlayerCharacter::ReleaseFireBow()
 
 	const float ChargePercent = FMath::Clamp(ChargeTime / MaxChargeTime, 0.2f, 1.0f);
 	SpawnArrow(1.0f * ChargePercent, 1.0f * ChargePercent, 0.0f);
+	FEdenHaptics::PlayForActor(this, ChargePercent > 0.75f ? EEdenHapticProfile::BowHeavyShot : EEdenHapticProfile::BowRelease, FMath::Lerp(0.65f, 1.0f, ChargePercent));
 	ChargeTime = 0.0f;
 }
 
@@ -1388,6 +1396,7 @@ void AEdenPlayerCharacter::PerformDodge()
 	}
 
 	// Escalating Blitz Dash burst speed (1950 -> 2450 cm/s on chained dashes; natural physical skill, zero magic circles)
+	FEdenHaptics::PlayForActor(this, EEdenHapticProfile::BlitzDash);
 	const float BlitzSpeed = 1950.0f + (BlitzComboCount - 1) * 165.0f;
 	const FVector LaunchVelocity = BlitzDir * BlitzSpeed + FVector(0.f, 0.f, 95.f);
 	LaunchCharacter(LaunchVelocity, true, true);

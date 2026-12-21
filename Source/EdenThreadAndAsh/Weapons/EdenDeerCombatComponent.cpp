@@ -1,4 +1,5 @@
 #include "Weapons/EdenDeerCombatComponent.h"
+#include "Input/EdenHaptics.h"
 #include "Weapons/EdenSlashActor.h"
 #include "Characters/EdenPlayerCharacter.h"
 #include "Bosses/EdenBossCharacter.h"
@@ -324,6 +325,7 @@ bool UEdenDeerCombatComponent::PerformMeleeStrike()
 
 	if (bHitAnything)
 	{
+		FEdenHaptics::PlayForActor(GetOwner(), bIsSword ? EEdenHapticProfile::MeleeHitHeavy : EEdenHapticProfile::MeleeHitLight);
 		AddClassXP(Mastery.ActiveClass, bIsSword ? 12 : 7);
 		AddSlashXP(5);
 	}
@@ -444,6 +446,7 @@ bool UEdenDeerCombatComponent::CastSlashAbility(EEdenSlashAbility Ability)
 
 	if (AEdenSlashActor* Slash = World->SpawnActor<AEdenSlashActor>(AEdenSlashActor::StaticClass(), SpawnLoc, Dir.Rotation(), SpawnParams))
 	{
+		FEdenHaptics::PlayForActor(Deer, EEdenHapticProfile::SlashAbility, 0.85f + Slot * 0.1f);
 		Slash->ConfigureSlash(Ability, Dir, Deer->GetController());
 		UAnimMontage* SlashMontage = (Ability == EEdenSlashAbility::ArcSlash) ? Slash1HMontage.Get()
 			: (Ability == EEdenSlashAbility::SpatialCleave ? Slash2HMontage.Get() : SlashAreaMontage.Get());
