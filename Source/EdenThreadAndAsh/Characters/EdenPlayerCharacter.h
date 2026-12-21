@@ -304,6 +304,9 @@ protected:
 	bool bSavedCameraLag = false;
 	float SavedCameraLagSpeed = 10.0f;
 	bool bHasSavedCameraLag = false;
+	FVector SavedCameraSocketOffset = FVector(0.f, 65.f, 25.f);
+	float SavedCameraArmLength = 400.0f;
+	bool bHasSavedCameraBoomPose = false;
 	float SavedMinGlobalTimeDilation = 0.0001f;
 	bool bSavedMinTimeDilation = false;
 	bool bInBlitzCrouchPose = false;

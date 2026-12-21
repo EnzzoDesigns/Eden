@@ -447,6 +447,12 @@ void AEdenPlayerCharacter::CancelZigZagBlitz()
 		CameraBoom->CameraLagSpeed = SavedCameraLagSpeed;
 		bHasSavedCameraLag = false;
 	}
+	if (bHasSavedCameraBoomPose && CameraBoom)
+	{
+		CameraBoom->SocketOffset = SavedCameraSocketOffset;
+		CameraBoom->TargetArmLength = SavedCameraArmLength;
+		bHasSavedCameraBoomPose = false;
+	}
 	if (BlitzState != EEdenBlitzState::Idle)
 	{
 		if (UCharacterMovementComponent* Move = GetCharacterMovement())
@@ -625,10 +631,12 @@ void AEdenPlayerCharacter::BuildZigZagWaypoints()
 
 	for (int32 i = 0; i < Steps; ++i)
 	{
-		// Evenly span the entire distance to the target so every Left/Right step covers major forward ground
-		const float Alpha = static_cast<float>(i + 1) / static_cast<float>(Steps + 1);
+		const bool bIsFinalStep = (i == Steps - 1);
+		// Final step lands DIRECTLY 95cm in front of the enemy (zero extra jump after the last input!)
+		const float Alpha = bIsFinalStep ? 1.0f : (static_cast<float>(i + 1) / static_cast<float>(Steps));
 		const float SideSign = (i % 2 == 0) ? -1.0f : 1.0f; // Left, Right, Left, Right...
-		FVector Point = FMath::Lerp(StartLoc, EndLoc, Alpha) + RightDir * (SideSign * LateralWidth);
+		const float SideOffset = bIsFinalStep ? 0.0f : (SideSign * LateralWidth);
+		FVector Point = FMath::Lerp(StartLoc, EndLoc, Alpha) + RightDir * SideOffset;
 
 		if (W)
 		{
@@ -644,22 +652,6 @@ void AEdenPlayerCharacter::BuildZigZagWaypoints()
 		}
 		ZigZagWaypoints.Add(Point);
 	}
-
-	// Final strike position right in front of target
-	FVector FinalPoint = EndLoc;
-	if (W)
-	{
-		FHitResult Hit;
-		if (W->LineTraceSingleByChannel(Hit, FinalPoint + FVector(0, 0, 350.f), FinalPoint - FVector(0, 0, 500.f), ECC_Visibility, TraceParams))
-		{
-			FinalPoint.Z = Hit.ImpactPoint.Z + CapHalf + 4.0f;
-		}
-		else
-		{
-			FinalPoint.Z = StartLoc.Z;
-		}
-	}
-	ZigZagWaypoints.Add(FinalPoint);
 }
 
 void AEdenPlayerCharacter::BeginZigZagSlowMo()
@@ -728,6 +720,12 @@ void AEdenPlayerCharacter::BeginZigZagSlowMo()
 		CameraBoom->bEnableCameraLag = true;
 		CameraBoom->CameraLagSpeed = 6.5f;
 	}
+	if (CameraBoom && !bHasSavedCameraBoomPose)
+	{
+		SavedCameraSocketOffset = CameraBoom->SocketOffset;
+		SavedCameraArmLength = CameraBoom->TargetArmLength;
+		bHasSavedCameraBoomPose = true;
+	}
 
 	// Face the locked target immediately (natural physical skill — zero magic circles!)
 	FVector FaceDir = ZigZagTargetLocation - GetActorLocation();
@@ -795,7 +793,38 @@ void AEdenPlayerCharacter::ExecuteZigZagFinisherStrike()
 		}
 	}
 
-	// Play heavy Sword / Dagger Charged Attack montage (native SK_Mannequin) + heavy thunderclap haptic!
+	// Restore upright pose, speed blur, normal time, camera FOV & boom BEFORE playing the finisher slash montage!
+	SetBlitzCrouchPose(false);
+	SetBlitzSpeedBlur(false);
+	CustomTimeDilation = 1.0f;
+	if (W)
+	{
+		if (W->GetWorldSettings() && bSavedMinTimeDilation)
+		{
+			W->GetWorldSettings()->MinGlobalTimeDilation = SavedMinGlobalTimeDilation;
+			bSavedMinTimeDilation = false;
+		}
+		UGameplayStatics::SetGlobalTimeDilation(W, 1.0f);
+	}
+	if (bSavedCameraFOV && FollowCamera)
+	{
+		FollowCamera->SetFieldOfView(SavedCameraFOV);
+		bSavedCameraFOV = false;
+	}
+	if (bHasSavedCameraLag && CameraBoom)
+	{
+		CameraBoom->bEnableCameraLag = bSavedCameraLag;
+		CameraBoom->CameraLagSpeed = SavedCameraLagSpeed;
+		bHasSavedCameraLag = false;
+	}
+	if (bHasSavedCameraBoomPose && CameraBoom)
+	{
+		CameraBoom->SocketOffset = SavedCameraSocketOffset;
+		CameraBoom->TargetArmLength = SavedCameraArmLength;
+		bHasSavedCameraBoomPose = false;
+	}
+
+	// Play heavy Sword / Dagger Slash Attack montage (native SK_Mannequin) + heavy thunderclap haptic!
 	FEdenHaptics::PlayForActor(this, EEdenHapticProfile::ZigZagFinisher);
 	if (UAnimMontage* HeavyMontage = LoadObject<UAnimMontage>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Combat/AM_Mannequin_ChargedAttack.AM_Mannequin_ChargedAttack")))
 	{
@@ -860,30 +889,7 @@ void AEdenPlayerCharacter::ExecuteZigZagFinisherStrike()
 		}
 	}
 
-	// Restore upright pose, speed blur, normal time, camera FOV, camera lag & movement cleanly right on finisher impact!
-	SetBlitzCrouchPose(false);
-	SetBlitzSpeedBlur(false);
-	CustomTimeDilation = 1.0f;
-	if (W)
-	{
-		if (W->GetWorldSettings() && bSavedMinTimeDilation)
-		{
-			W->GetWorldSettings()->MinGlobalTimeDilation = SavedMinGlobalTimeDilation;
-			bSavedMinTimeDilation = false;
-		}
-		UGameplayStatics::SetGlobalTimeDilation(W, 1.0f);
-	}
-	if (bSavedCameraFOV && FollowCamera)
-	{
-		FollowCamera->SetFieldOfView(SavedCameraFOV);
-		bSavedCameraFOV = false;
-	}
-	if (bHasSavedCameraLag && CameraBoom)
-	{
-		CameraBoom->bEnableCameraLag = bSavedCameraLag;
-		CameraBoom->CameraLagSpeed = SavedCameraLagSpeed;
-		bHasSavedCameraLag = false;
-	}
+	// Restore movement & state cleanly (pose, camera & time already restored above so the slash montage plays in full!)
 	if (UCharacterMovementComponent* Move = GetCharacterMovement())
 	{
 		Move->GravityScale = SavedGravityScale > 0.05f ? SavedGravityScale : 1.0f;
@@ -931,8 +937,14 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 			{
 				Move->MaxWalkSpeed = 140.0f;
 			}
-			// Drop into a forward-leaning athletic sprinter crouch stance while charging!
+			// Drop into a forward-leaning athletic sprinter crouch stance + low charge camera angle!
 			SetBlitzCrouchPose(true, 26.0f);
+			if (CameraBoom && !bHasSavedCameraBoomPose)
+			{
+				SavedCameraSocketOffset = CameraBoom->SocketOffset;
+				SavedCameraArmLength = CameraBoom->TargetArmLength;
+				bHasSavedCameraBoomPose = true;
+			}
 		}
 		return;
 	}
@@ -946,6 +958,12 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 			return;
 		}
 		BlitzChargeElapsed += RealDelta;
+		if (CameraBoom)
+		{
+			// Low dramatic crouch-charge camera angle before rising on blitz activation
+			CameraBoom->SocketOffset = FMath::VInterpTo(CameraBoom->SocketOffset, FVector(0.f, 55.f, -10.f), RealDelta, 8.0f);
+			CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, 345.0f, RealDelta, 8.0f);
+		}
 		BlitzArcSpawnAccum += RealDelta;
 		if (W && BlitzArcSpawnAccum >= 0.08f)
 		{
@@ -990,6 +1008,13 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 		}
 		SetBlitzSpeedBlur(true, bZigZagStepMoving ? 1.0f : 0.65f);
 
+		// Smoothly elevate camera from low crouch angle to a higher heroic forward-looking angle (not top-down!)
+		if (CameraBoom)
+		{
+			CameraBoom->SocketOffset = FMath::VInterpTo(CameraBoom->SocketOffset, FVector(0.f, 40.f, 140.f), RealDelta, 6.5f);
+			CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, 515.0f, RealDelta, 6.5f);
+		}
+
 		// Smoothly glide the character along the current slow-motion Forward-Left / Forward-Right dash leg
 		if (bZigZagStepMoving)
 		{
@@ -1024,7 +1049,8 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 				bZigZagStepMoving = false;
 				if (ZigZagCompletedSteps >= ZigZagRequiredSteps)
 				{
-					BeginZigZagExecution();
+					// Final step already landed right in front of the enemy — slash immediately with ZERO extra jump!
+					ExecuteZigZagFinisherStrike();
 					return;
 				}
 			}
@@ -1067,9 +1093,23 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 				// Immediately launch this Forward-Left or Forward-Right slow-motion blitz leg (natural physical skill — zero magic circles!)
 				FEdenHaptics::PlayForActor(this, CurrentSide < 0 ? EEdenHapticProfile::ZigZagStepLeft : EEdenHapticProfile::ZigZagStepRight);
 				ZigZagSegmentStart = GetActorLocation();
-				ZigZagActiveTargetWp = ZigZagWaypoints.IsValidIndex(ZigZagCompletedSteps)
-					? ZigZagWaypoints[ZigZagCompletedSteps]
-					: (ZigZagSegmentStart + GetActorForwardVector() * 420.0f + GetActorRightVector() * (CurrentSide * 180.0f));
+				const bool bIsFinalStep = (ZigZagCompletedSteps == ZigZagRequiredSteps - 1);
+				if (bIsFinalStep && ZigZagTargetActor.IsValid())
+				{
+					// Final step homes directly 95cm in front of the live enemy position so we finish RIGHT at them and slash!
+					const FVector TLoc = ZigZagTargetActor->GetActorLocation();
+					FVector ToT = TLoc - ZigZagSegmentStart;
+					ToT.Z = 0.0f;
+					const FVector Dir = ToT.IsNearlyZero() ? GetActorForwardVector().GetSafeNormal2D() : ToT.GetSafeNormal();
+					ZigZagActiveTargetWp = TLoc - Dir * 95.0f;
+					ZigZagActiveTargetWp.Z = ZigZagSegmentStart.Z;
+				}
+				else
+				{
+					ZigZagActiveTargetWp = ZigZagWaypoints.IsValidIndex(ZigZagCompletedSteps)
+						? ZigZagWaypoints[ZigZagCompletedSteps]
+						: (ZigZagSegmentStart + GetActorForwardVector() * 420.0f + GetActorRightVector() * (CurrentSide * 180.0f));
+				}
 				ZigZagSegmentAlpha = 0.0f;
 				bZigZagStepMoving = true;
 
