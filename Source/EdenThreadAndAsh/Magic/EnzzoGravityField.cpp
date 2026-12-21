@@ -3,6 +3,7 @@
 #include "Magic/EnzzoMagicStatusComponent.h"
 #include "Magic/EdenMagicVfxActor.h"
 #include "Environment/EdenDestructibleComponent.h"
+#include "Environment/EdenDestructionManagerSubsystem.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -269,8 +270,12 @@ void AEnzzoGravityField::ApplyPull()
 	FCollisionObjectQueryParams ObjParams;
 	ObjParams.AddObjectTypesToQuery(ECC_PhysicsBody);
 	ObjParams.AddObjectTypesToQuery(ECC_Pawn);
+	ObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+	ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
 
 	World->OverlapMultiByObjectType(Hits, GetActorLocation(), FQuat::Identity, ObjParams, FCollisionShape::MakeSphere(Radius), Query);
+
+	UEdenDestructionManagerSubsystem* SingDestMgr = World->GetSubsystem<UEdenDestructionManagerSubsystem>();
 
 	const FVector Center = GetActorLocation();
 	TSet<AActor*> Seen;
@@ -318,16 +323,16 @@ void AEnzzoGravityField::ApplyPull()
 			const FVector Tangential = FVector::CrossProduct(FVector::UpVector, Dir).GetSafeNormal();
 			const FVector PullVel = (Dir * 1100.0f + Tangential * 320.0f) * Falloff;
 			P->AddImpulse(PullVel * 0.22f, NAME_None, true);
+		}
 
-			if (UEdenDestructibleComponent* EnvDest = A->FindComponentByClass<UEdenDestructibleComponent>())
-			{
-				FEdenEnvDamageEvent GravEv;
-				GravEv.Channel = EEdenDamageChannel::Gravity;
-				GravEv.RawAmount = 0.08f * Falloff;
-				GravEv.Origin = Center;
-				GravEv.Direction = Dir;
-				EnvDest->ApplyEnvironmentalDamage(GravEv);
-			}
+		if (SingDestMgr && !A->IsA<APawn>())
+		{
+			FEdenEnvDamageEvent GravEv;
+			GravEv.Channel = EEdenDamageChannel::Gravity;
+			GravEv.RawAmount = 0.08f * Falloff;
+			GravEv.Origin = Center;
+			GravEv.Direction = Dir;
+			SingDestMgr->ApplyMagicOrWeaponImpact(A, GravEv);
 		}
 	}
 }

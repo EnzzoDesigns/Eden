@@ -322,18 +322,22 @@ void UEdenDestructibleComponent::BurnTick()
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, FireImpactVfx, Owner->GetActorLocation(), FRotator::ZeroRotator, FVector(0.55f));
 	}
 
-	// Spread fire to adjacent Wood/Foliage destructibles within 300cm
+	// Spread fire to adjacent Wood/Foliage world actors & destructibles within 300cm
 	TArray<FOverlapResult> Hits;
 	FCollisionObjectQueryParams ObjParams;
 	ObjParams.AddObjectTypesToQuery(ECC_PhysicsBody);
 	ObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+	ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(EnzzoFireSpread), false, Owner);
 	World->OverlapMultiByObjectType(Hits, Owner->GetActorLocation(), FQuat::Identity, ObjParams, FCollisionShape::MakeSphere(300.0f), Query);
 
+	UEdenDestructionManagerSubsystem* SpreadDestMgr = World->GetSubsystem<UEdenDestructionManagerSubsystem>();
+	TSet<AActor*> SpreadSeen;
 	for (const FOverlapResult& H : Hits)
 	{
-		if (AActor* Other = H.GetActor(); Other && Other != Owner)
+		if (AActor* Other = H.GetActor(); Other && Other != Owner && !SpreadSeen.Contains(Other))
 		{
+			SpreadSeen.Add(Other);
 			if (UEdenDestructibleComponent* OtherDest = Other->FindComponentByClass<UEdenDestructibleComponent>())
 			{
 				if (!OtherDest->IsBurning() && FEdenEnvMaterialRules::CanIgnite(OtherDest->MaterialType))
@@ -344,6 +348,14 @@ void UEdenDestructibleComponent::BurnTick()
 					SpreadEv.Origin = Owner->GetActorLocation();
 					OtherDest->ApplyEnvironmentalDamage(SpreadEv);
 				}
+			}
+			else if (SpreadDestMgr)
+			{
+				FEdenEnvDamageEvent SpreadEv;
+				SpreadEv.Channel = EEdenDamageChannel::Fire;
+				SpreadEv.RawAmount = 0.20f;
+				SpreadEv.Origin = Owner->GetActorLocation();
+				SpreadDestMgr->ApplyMagicOrWeaponImpact(Other, SpreadEv);
 			}
 		}
 	}

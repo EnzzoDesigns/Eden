@@ -2,29 +2,134 @@
 #include "Environment/EdenDestructionRegionVolume.h"
 #include "Environment/EdenDestructibleComponent.h"
 #include "Environment/EdenGroundImpactActor.h"
+#include "World/EdenRegionSubsystem.h"
 #include "Magic/EdenMagicVfxActor.h"
 #include "Components/StaticMeshComponent.h"
+#include "Dom/JsonObject.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 #include "TimerManager.h"
 
 void UEdenDestructionManagerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	SeedDefaultEdenRegions();
+	LoadPermanentDestructionState();
+}
+
+void UEdenDestructionManagerSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	if (InWorld.IsGameWorld())
+	{
+		InWorld.GetTimerManager().SetTimer(
+			PlayerRegionPollTimer,
+			this,
+			&UEdenDestructionManagerSubsystem::PollPlayerRegionForReset,
+			1.0f,
+			true);
+	}
 }
 
 void UEdenDestructionManagerSubsystem::Deinitialize()
 {
+	if (UWorld* W = GetWorld())
+	{
+		W->GetTimerManager().ClearTimer(PlayerRegionPollTimer);
+	}
 	RegionDefs.Empty();
 	Volumes.Empty();
 	TrackedDestroyed.Empty();
 	ActiveGroundImpacts.Empty();
+	PermanentDestroyedKeys.Empty();
 	Super::Deinitialize();
+}
+
+bool UEdenDestructionManagerSubsystem::ClassifyEdenWorldLocationPolicy(
+	FName RegionKey,
+	FName LocationId,
+	const FString& LocationKind,
+	EEdenDestructionPolicy& OutPolicy,
+	EEdenDestructionResetPolicy& OutResetPolicy,
+	float& OutResetDelaySec)
+{
+	const FString LocStr = LocationId.ToString().ToLower();
+	const FString KindStr = LocationKind.ToLower();
+	const FString RegStr = RegionKey.ToString().ToLower();
+
+	// 1. FULL DESTRUCTION: Enemy camps, strongholds, caves, dungeons, monster territories
+	if (KindStr == TEXT("cave")
+		|| LocStr.Contains(TEXT("warlord"))
+		|| LocStr.Contains(TEXT("obsidianstronghold"))
+		|| LocStr.Contains(TEXT("emberscape"))
+		|| LocStr.Contains(TEXT("bonespires"))
+		|| LocStr.Contains(TEXT("cavern"))
+		|| LocStr.Contains(TEXT("dungeon")))
+	{
+		OutPolicy = EEdenDestructionPolicy::FullDestruction;
+		OutResetPolicy = EEdenDestructionResetPolicy::ResetOnLeave;
+		OutResetDelaySec = 120.0f;
+		return true;
+	}
+
+	// 2. PARTIAL DESTRUCTION: Ruins, combat arenas, friendly outposts & city outskirts
+	if (KindStr == TEXT("ruin")
+		|| LocStr.Contains(TEXT("ruin"))
+		|| LocStr.Contains(TEXT("arena"))
+		|| LocStr.Contains(TEXT("stormaltar"))
+		|| LocStr.Contains(TEXT("forestwardens"))
+		|| LocStr.Contains(TEXT("northridge"))
+		|| LocStr.Contains(TEXT("glacialwatchtower"))
+		|| LocStr.Contains(TEXT("ashenforge")))
+	{
+		OutPolicy = EEdenDestructionPolicy::PartialDestruction;
+		OutResetPolicy = LocStr.Contains(TEXT("arena")) || KindStr == TEXT("ruin")
+			? EEdenDestructionResetPolicy::ResetOnLeave
+			: EEdenDestructionResetPolicy::ResetAfterTimer;
+		OutResetDelaySec = 90.0f;
+		return true;
+	}
+
+	// 3. PROTECTED: Cities, villages, towns, shrines, palaces, safe havens, story hubs
+	if (KindStr == TEXT("town")
+		|| KindStr == TEXT("village")
+		|| KindStr == TEXT("shrine")
+		|| LocStr.Contains(TEXT("palace"))
+		|| LocStr.Contains(TEXT("market"))
+		|| LocStr.Contains(TEXT("boughhaven"))
+		|| LocStr.Contains(TEXT("reclaimedhaven"))
+		|| LocStr.Contains(TEXT("monastery"))
+		|| LocStr.Contains(TEXT("mistfalltown"))
+		|| LocStr.Contains(TEXT("skywardfortress"))
+		|| RegStr == TEXT("riverheart_capital")
+		|| RegStr == TEXT("mistfall_palace")
+		|| RegStr == TEXT("mistfall")
+		|| RegStr == TEXT("bayhold"))
+	{
+		OutPolicy = EEdenDestructionPolicy::Protected;
+		OutResetPolicy = EEdenDestructionResetPolicy::ResetAfterTimer;
+		OutResetDelaySec = 10.0f;
+		return true;
+	}
+
+	// 4. Wilderness biomes -> FullDestruction
+	if (!RegStr.IsEmpty() && RegStr != TEXT("none"))
+	{
+		OutPolicy = EEdenDestructionPolicy::FullDestruction;
+		OutResetPolicy = EEdenDestructionResetPolicy::PersistUntilReload;
+		OutResetDelaySec = 120.0f;
+		return true;
+	}
+	return false;
 }
 
 void UEdenDestructionManagerSubsystem::SeedDefaultEdenRegions()
@@ -125,6 +230,38 @@ void UEdenDestructionManagerSubsystem::QueryRegionContext(
 			OutPolicy = Def.Policy;
 			OutResetPolicy = Def.ResetPolicy;
 			OutResetDelaySec = Def.ResetDelaySec;
+		}
+	}
+
+	// Query real Eden_World_v1_3 EdenRegions.json + DT_MapPOI data (priority 40: overrides wilderness default,
+	// while explicit placed AEdenDestructionRegionVolumes with higher priority still override!)
+	if (const UWorld* World = GetWorld())
+	{
+		if (const UEdenRegionSubsystem* RegionSub = World->GetSubsystem<UEdenRegionSubsystem>(); RegionSub && RegionSub->IsActive())
+		{
+			const FEdenRegionData& Data = RegionSub->GetData();
+			const int32 RegId = Data.SampleRegionId(WorldLocation.X, WorldLocation.Y);
+			const FEdenRegionDef* Reg = Data.GetRegion(RegId);
+			const FEdenLocationDef* Loc = Data.FindLocation(WorldLocation.X, WorldLocation.Y);
+			const FName RegKey = Reg ? Reg->Key : NAME_None;
+			const FName LocId = Loc ? Loc->Id : NAME_None;
+			const FString LocKind = Loc ? Loc->Kind : FString();
+
+			EEdenDestructionPolicy WorldPolicy;
+			EEdenDestructionResetPolicy WorldReset;
+			float WorldDelay = 120.0f;
+			if (ClassifyEdenWorldLocationPolicy(RegKey, LocId, LocKind, WorldPolicy, WorldReset, WorldDelay))
+			{
+				const int32 WorldPrio = (WorldPolicy == EEdenDestructionPolicy::Protected) ? 80 : 40;
+				if (WorldPrio >= BestPriority)
+				{
+					BestPriority = WorldPrio;
+					OutRegionId = !LocId.IsNone() ? LocId : (!RegKey.IsNone() ? RegKey : TEXT("Eden_Wilderness"));
+					OutPolicy = WorldPolicy;
+					OutResetPolicy = WorldReset;
+					OutResetDelaySec = WorldDelay;
+				}
+			}
 		}
 	}
 
@@ -434,4 +571,103 @@ int32 UEdenDestructionManagerSubsystem::ResetAllTemporary()
 		}
 	}
 	return RestoredCount;
+}
+
+void UEdenDestructionManagerSubsystem::PollPlayerRegionForReset()
+{
+	UWorld* World = GetWorld();
+	if (!World) { return; }
+	if (APlayerController* PC = World->GetFirstPlayerController())
+	{
+		if (APawn* P = PC->GetPawn())
+		{
+			NotifyPlayerLocation(P->GetActorLocation());
+		}
+	}
+}
+
+void UEdenDestructionManagerSubsystem::NotifyPlayerLocation(const FVector& PlayerLocation)
+{
+	FName NewRegionId;
+	EEdenDestructionPolicy NewPolicy;
+	EEdenDestructionResetPolicy NewReset;
+	float NewDelay = 0.0f;
+	QueryRegionContext(PlayerLocation, NewRegionId, NewPolicy, NewReset, NewDelay);
+
+	if (!ActivePlayerRegionId.IsNone() && ActivePlayerRegionId != NewRegionId)
+	{
+		if (ActivePlayerResetPolicy == EEdenDestructionResetPolicy::ResetOnLeave)
+		{
+			ResetRegion(ActivePlayerRegionId);
+		}
+	}
+	ActivePlayerRegionId = NewRegionId;
+	ActivePlayerResetPolicy = NewReset;
+}
+
+FString UEdenDestructionManagerSubsystem::ResolvePersistenceFilePath(const FString& OverrideFilePath) const
+{
+	if (!OverrideFilePath.IsEmpty())
+	{
+		return OverrideFilePath;
+	}
+	return FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SaveGames/EdenDestructionState.json"));
+}
+
+void UEdenDestructionManagerSubsystem::MarkActorPermanentlyDestroyed(FName PersistentKey)
+{
+	if (!PersistentKey.IsNone())
+	{
+		PermanentDestroyedKeys.Add(PersistentKey);
+	}
+}
+
+bool UEdenDestructionManagerSubsystem::SavePermanentDestructionState(const FString& OverrideFilePath) const
+{
+	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+	TArray<TSharedPtr<FJsonValue>> Arr;
+	for (const FName& Key : PermanentDestroyedKeys)
+	{
+		Arr.Add(MakeShared<FJsonValueString>(Key.ToString()));
+	}
+	Root->SetArrayField(TEXT("permanent_destroyed"), Arr);
+
+	FString OutJson;
+	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutJson);
+	if (!FJsonSerializer::Serialize(Root, Writer))
+	{
+		return false;
+	}
+	const FString Path = ResolvePersistenceFilePath(OverrideFilePath);
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
+	return FFileHelper::SaveStringToFile(OutJson, *Path);
+}
+
+bool UEdenDestructionManagerSubsystem::LoadPermanentDestructionState(const FString& OverrideFilePath)
+{
+	const FString Path = ResolvePersistenceFilePath(OverrideFilePath);
+	FString Raw;
+	if (!FFileHelper::LoadFileToString(Raw, *Path))
+	{
+		return false;
+	}
+	TSharedPtr<FJsonObject> Root;
+	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(Raw);
+	if (!FJsonSerializer::Deserialize(Reader, Root) || !Root.IsValid())
+	{
+		return false;
+	}
+	PermanentDestroyedKeys.Empty();
+	const TArray<TSharedPtr<FJsonValue>>* Arr = nullptr;
+	if (Root->TryGetArrayField(TEXT("permanent_destroyed"), Arr) && Arr)
+	{
+		for (const TSharedPtr<FJsonValue>& V : *Arr)
+		{
+			if (V.IsValid() && V->Type == EJson::String)
+			{
+				PermanentDestroyedKeys.Add(FName(*V->AsString()));
+			}
+		}
+	}
+	return true;
 }

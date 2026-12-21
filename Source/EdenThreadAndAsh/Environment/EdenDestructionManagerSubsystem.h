@@ -20,6 +20,16 @@ class EDENTHREADANDASH_API UEdenDestructionManagerSubsystem : public UWorldSubsy
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+
+	/** Pure classifier mapping real EdenRegions.json / DT_MapPOI regions & locations to Destruction + Reset policies (unit-testable). */
+	static bool ClassifyEdenWorldLocationPolicy(
+		FName RegionKey,
+		FName LocationId,
+		const FString& LocationKind,
+		EEdenDestructionPolicy& OutPolicy,
+		EEdenDestructionResetPolicy& OutResetPolicy,
+		float& OutResetDelaySec);
 
 	/** Registers a data-driven region (e.g., settlements, ruins, dungeons) without modifying .umap files. */
 	UFUNCTION(BlueprintCallable, Category = "Environment|Destruction")
@@ -72,6 +82,23 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Environment|Destruction")
 	int32 ResetAllTemporary();
 
+	/** Updates player position for automatic ResetOnLeave region restoration (called on a 1s timer; also callable from tests). */
+	UFUNCTION(BlueprintCallable, Category = "Environment|Destruction")
+	void NotifyPlayerLocation(const FVector& PlayerLocation);
+
+	/** Persists and reloads PermanentSave destruction keys to Saved/SaveGames/EdenDestructionState.json. */
+	UFUNCTION(BlueprintCallable, Category = "Environment|Destruction")
+	bool SavePermanentDestructionState(const FString& OverrideFilePath = TEXT("")) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Environment|Destruction")
+	bool LoadPermanentDestructionState(const FString& OverrideFilePath = TEXT(""));
+
+	UFUNCTION(BlueprintCallable, Category = "Environment|Destruction")
+	void MarkActorPermanentlyDestroyed(FName PersistentKey);
+
+	UFUNCTION(BlueprintPure, Category = "Environment|Destruction")
+	bool IsActorPermanentlyDestroyed(FName PersistentKey) const { return PermanentDestroyedKeys.Contains(PersistentKey); }
+
 	UFUNCTION(BlueprintPure, Category = "Environment|Destruction")
 	int32 GetActiveGroundImpactCount() const { return ActiveGroundImpacts.Num(); }
 
@@ -84,10 +111,16 @@ public:
 
 private:
 	void SeedDefaultEdenRegions();
+	void PollPlayerRegionForReset();
+	FString ResolvePersistenceFilePath(const FString& OverrideFilePath) const;
 	bool IsEligibleForAutoDestruction(AActor* Actor, EEdenDestructionPolicy Policy, EEdenEnvMaterial& OutMaterial, float& OutMaxHp) const;
 
 	TArray<FEdenDestructionRegionDef> RegionDefs;
 	TArray<TWeakObjectPtr<AEdenDestructionRegionVolume>> Volumes;
+	FName ActivePlayerRegionId = NAME_None;
+	EEdenDestructionResetPolicy ActivePlayerResetPolicy = EEdenDestructionResetPolicy::PersistUntilReload;
+	FTimerHandle PlayerRegionPollTimer;
+	TSet<FName> PermanentDestroyedKeys;
 
 	struct FTrackedDestroyedEntry
 	{

@@ -7,8 +7,12 @@
 #include "Magic/EnzzoRuneRecognizer.h"
 #include "Magic/EnzzoMagicProp.h"
 #include "Magic/EnzzoMagicPropSubsystem.h"
+#include "Magic/EnzzoMagicComponent.h"
 #include "Environment/EdenEnvironmentTypes.h"
+#include "Environment/EdenDestructionManagerSubsystem.h"
 #include "Weapons/EdenWeaponTypes.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -279,6 +283,108 @@ bool FEdenWorldDestructionPermissionsTest::RunTest(const FString& Parameters)
 	City.Policy = EEdenDestructionPolicy::Protected;
 	TestTrue(TEXT("Inside Riverheart"), City.ContainsPoint(FVector(4200.f, -1800.f, 100.f)));
 	TestFalse(TEXT("Outside Riverheart in Wilderness"), City.ContainsPoint(FVector(12000.f, 9000.f, 0.f)));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEdenCombatBalanceLockTest, "Eden.Magic.CombatBalanceLock", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FEdenCombatBalanceLockTest::RunTest(const FString& Parameters)
+{
+	const UEnzzoMagicComponent* CDO = GetDefault<UEnzzoMagicComponent>();
+	TestNotNull(TEXT("UEnzzoMagicComponent CDO valid"), CDO);
+	if (!CDO) { return false; }
+
+	// 1. Locked Firebolt tap vs hold-burst balance
+	TestEqual(TEXT("Firebolt single MP cost"), CDO->FireboltMPCost, 10.0f, 1e-4f);
+	TestEqual(TEXT("Firebolt burst MP cost"), CDO->FireboltBurstMPCost, 5.0f, 1e-4f);
+	TestEqual(TEXT("Firebolt burst delay"), CDO->FireboltBurstDelaySec, 0.28f, 1e-4f);
+	TestEqual(TEXT("Firebolt burst interval"), CDO->FireboltBurstIntervalSec, 0.22f, 1e-4f);
+	TestEqual(TEXT("Firebolt burst damage scale"), CDO->FireboltBurstDamageScale, 0.62f, 1e-4f);
+
+	// 2. Locked Arcane MP pool & regen
+	TestEqual(TEXT("Arcane MaxMP"), CDO->MaxMP, 100.0f, 1e-4f);
+	TestEqual(TEXT("Arcane MPRegenPerSec"), CDO->MPRegenPerSec, 14.0f, 1e-4f);
+	TestEqual(TEXT("Arcane MPRegenDelaySec"), CDO->MPRegenDelaySec, 1.2f, 1e-4f);
+
+	// 3. Locked Pre-Empty Perfect-Timing window & 1.85x multiplier + screen shake
+	TestEqual(TEXT("Perfect-Timing MP threshold ratio"), CDO->PerfectTimingMPThresholdRatio, 0.18f, 1e-4f);
+	TestEqual(TEXT("Perfect-Timing multiplier"), CDO->PerfectTimingMultiplier, 1.85f, 1e-4f);
+	TestTrue(TEXT("Perfect window camera shake > 0"), CDO->PerfectWindowShakeAmplitudeCm > 0.0f);
+	TestTrue(TEXT("Perfect release camera shake > window shake"), CDO->PerfectReleaseShakeAmplitudeCm > CDO->PerfectWindowShakeAmplitudeCm);
+
+	// 4. Locked Firebolt, Charged Blast & Explosion core spell values
+	const FEnzzoBlastParams FB = FEnzzoMagicLabConfig::FireboltParams();
+	TestEqual(TEXT("Firebolt speed 40 m/s"), FB.SpeedMps, 40.0f, 1e-4f);
+	TestEqual(TEXT("Firebolt damage 1.0"), FB.Damage, 1.0f, 1e-4f);
+	const FEnzzoBlastParams BlastFull = FEnzzoMagicRules::ComputeBlastParams(1.0f);
+	TestEqual(TEXT("Charged Blast max damage 5.0"), BlastFull.Damage, 5.0f, 1e-4f);
+	TestEqual(TEXT("Charged Blast max radius 6.5m"), BlastFull.RadiusM, 6.5f, 1e-4f);
+
+	// 5. Locked Deer Spatial Slash damage scaling
+	TestTrue(TEXT("Dimensional Slash > Spatial Cleave > Arc Slash"),
+		FEdenDeerCombatRules::SlashEnvDamage(EEdenSlashAbility::DimensionalSlash) > FEdenDeerCombatRules::SlashEnvDamage(EEdenSlashAbility::SpatialCleave)
+		&& FEdenDeerCombatRules::SlashEnvDamage(EEdenSlashAbility::SpatialCleave) > FEdenDeerCombatRules::SlashEnvDamage(EEdenSlashAbility::ArcSlash));
+
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEdenRealWorldRegionsAndPersistenceTest, "Eden.Magic.RealWorldRegionsAndPersistence", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+bool FEdenRealWorldRegionsAndPersistenceTest::RunTest(const FString& Parameters)
+{
+	EEdenDestructionPolicy Policy;
+	EEdenDestructionResetPolicy Reset;
+	float Delay = 0.0f;
+
+	// 1. Real Eden_World_v1_3 Protected settlements, towns, villages, shrines & capitals
+	TestTrue(TEXT("MistfallTown classified"), UEdenDestructionManagerSubsystem::ClassifyEdenWorldLocationPolicy(TEXT("mistfall"), TEXT("MistfallTown"), TEXT("town"), Policy, Reset, Delay));
+	TestEqual(TEXT("MistfallTown Protected"), Policy, EEdenDestructionPolicy::Protected);
+
+	TestTrue(TEXT("Riverheart Capital classified"), UEdenDestructionManagerSubsystem::ClassifyEdenWorldLocationPolicy(TEXT("riverheart_capital"), NAME_None, TEXT(""), Policy, Reset, Delay));
+	TestEqual(TEXT("Riverheart Capital Protected"), Policy, EEdenDestructionPolicy::Protected);
+
+	TestTrue(TEXT("Bayhold classified"), UEdenDestructionManagerSubsystem::ClassifyEdenWorldLocationPolicy(TEXT("bayhold"), NAME_None, TEXT(""), Policy, Reset, Delay));
+	TestEqual(TEXT("Bayhold Protected"), Policy, EEdenDestructionPolicy::Protected);
+
+	TestTrue(TEXT("RuneShrine1 classified"), UEdenDestructionManagerSubsystem::ClassifyEdenWorldLocationPolicy(TEXT("living_canopy"), TEXT("RuneShrine1"), TEXT("shrine"), Policy, Reset, Delay));
+	TestEqual(TEXT("RuneShrine1 Protected"), Policy, EEdenDestructionPolicy::Protected);
+
+	TestTrue(TEXT("ReclaimedHaven classified"), UEdenDestructionManagerSubsystem::ClassifyEdenWorldLocationPolicy(TEXT("dawnbloom"), TEXT("ReclaimedHaven"), TEXT("town"), Policy, Reset, Delay));
+	TestEqual(TEXT("ReclaimedHaven Protected"), Policy, EEdenDestructionPolicy::Protected);
+
+	// 2. Real Eden_World_v1_3 Partial Destruction ruins, arenas & friendly outposts
+	TestTrue(TEXT("FrostfallRuins classified"), UEdenDestructionManagerSubsystem::ClassifyEdenWorldLocationPolicy(TEXT("frostcrown"), TEXT("FrostfallRuins"), TEXT("ruin"), Policy, Reset, Delay));
+	TestEqual(TEXT("FrostfallRuins Partial"), Policy, EEdenDestructionPolicy::PartialDestruction);
+	TestEqual(TEXT("FrostfallRuins ResetOnLeave"), Reset, EEdenDestructionResetPolicy::ResetOnLeave);
+
+	TestTrue(TEXT("EldersGladeArena classified"), UEdenDestructionManagerSubsystem::ClassifyEdenWorldLocationPolicy(TEXT("living_canopy"), TEXT("EldersGladeArena"), TEXT("canopy_area"), Policy, Reset, Delay));
+	TestEqual(TEXT("EldersGladeArena Partial"), Policy, EEdenDestructionPolicy::PartialDestruction);
+	TestEqual(TEXT("EldersGladeArena ResetOnLeave"), Reset, EEdenDestructionResetPolicy::ResetOnLeave);
+
+	// 3. Real Eden_World_v1_3 Full Destruction enemy camps, dungeons/caves & wilderness biomes
+	TestTrue(TEXT("WarlordCamps classified"), UEdenDestructionManagerSubsystem::ClassifyEdenWorldLocationPolicy(TEXT("badlands"), TEXT("WarlordCamps"), TEXT("outpost"), Policy, Reset, Delay));
+	TestEqual(TEXT("WarlordCamps FullDestruction"), Policy, EEdenDestructionPolicy::FullDestruction);
+	TestEqual(TEXT("WarlordCamps ResetOnLeave"), Reset, EEdenDestructionResetPolicy::ResetOnLeave);
+
+	TestTrue(TEXT("DeepShaftCave classified"), UEdenDestructionManagerSubsystem::ClassifyEdenWorldLocationPolicy(TEXT("badlands"), TEXT("DeepShaftCave"), TEXT("cave"), Policy, Reset, Delay));
+	TestEqual(TEXT("DeepShaftCave FullDestruction"), Policy, EEdenDestructionPolicy::FullDestruction);
+
+	TestTrue(TEXT("Verdant Wilds classified"), UEdenDestructionManagerSubsystem::ClassifyEdenWorldLocationPolicy(TEXT("verdant"), NAME_None, TEXT(""), Policy, Reset, Delay));
+	TestEqual(TEXT("Verdant Wilds FullDestruction"), Policy, EEdenDestructionPolicy::FullDestruction);
+	TestEqual(TEXT("Verdant Wilds PersistUntilReload"), Reset, EEdenDestructionResetPolicy::PersistUntilReload);
+
+	// 4. Permanent destruction JSON save/reload round-trip
+	const FString TempSave = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SaveGames/Test_EdenDestructionState.json"));
+	UEdenDestructionManagerSubsystem* Writer = NewObject<UEdenDestructionManagerSubsystem>();
+	Writer->MarkActorPermanentlyDestroyed(TEXT("WarlordGate_01"));
+	Writer->MarkActorPermanentlyDestroyed(TEXT("ObsidianTower_North"));
+	TestTrue(TEXT("Save permanent state"), Writer->SavePermanentDestructionState(TempSave));
+
+	UEdenDestructionManagerSubsystem* Reader = NewObject<UEdenDestructionManagerSubsystem>();
+	TestTrue(TEXT("Load permanent state"), Reader->LoadPermanentDestructionState(TempSave));
+	TestTrue(TEXT("Reloaded WarlordGate_01"), Reader->IsActorPermanentlyDestroyed(TEXT("WarlordGate_01")));
+	TestTrue(TEXT("Reloaded ObsidianTower_North"), Reader->IsActorPermanentlyDestroyed(TEXT("ObsidianTower_North")));
+	TestFalse(TEXT("Unmarked actor not destroyed"), Reader->IsActorPermanentlyDestroyed(TEXT("IntactBridge_01")));
+	IFileManager::Get().Delete(*TempSave, false, true, true);
 
 	return true;
 }

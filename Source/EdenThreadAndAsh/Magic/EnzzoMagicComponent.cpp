@@ -1611,8 +1611,12 @@ bool UEnzzoMagicComponent::CastWind()
 	FCollisionObjectQueryParams ObjParams;
 	ObjParams.AddObjectTypesToQuery(ECC_PhysicsBody);
 	ObjParams.AddObjectTypesToQuery(ECC_Pawn);
+	ObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+	ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(EnzzoWindGust), false, OwnerActor);
 	World->OverlapMultiByObjectType(Hits, MidPoint, FQuat::Identity, ObjParams, FCollisionShape::MakeSphere(RangeCm * 0.55f + HalfWidthCm), Query);
+
+	UEdenDestructionManagerSubsystem* WindDestMgr = World->GetSubsystem<UEdenDestructionManagerSubsystem>();
 
 	TSet<AActor*> Seen;
 	for (const FOverlapResult& H : Hits)
@@ -1661,7 +1665,16 @@ bool UEnzzoMagicComponent::CastWind()
 			Prim->AddImpulse(PushDir * ImpulseCm, NAME_None, false);
 		}
 
-		if (UEdenDestructibleComponent* EnvDest = HitActor->FindComponentByClass<UEdenDestructibleComponent>())
+		if (WindDestMgr)
+		{
+			FEdenEnvDamageEvent WindEv;
+			WindEv.Channel = EEdenDamageChannel::Wind;
+			WindEv.RawAmount = 0.4f * Strength * WindMult;
+			WindEv.Origin = Origin;
+			WindEv.Direction = PushDir;
+			WindDestMgr->ApplyMagicOrWeaponImpact(HitActor, WindEv);
+		}
+		else if (UEdenDestructibleComponent* EnvDest = HitActor->FindComponentByClass<UEdenDestructibleComponent>())
 		{
 			FEdenEnvDamageEvent WindEv;
 			WindEv.Channel = EEdenDamageChannel::Wind;
@@ -1766,8 +1779,17 @@ void UEnzzoMagicComponent::FrostStreamTick()
 	FCollisionObjectQueryParams ObjParams;
 	ObjParams.AddObjectTypesToQuery(ECC_PhysicsBody);
 	ObjParams.AddObjectTypesToQuery(ECC_Pawn);
+	ObjParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+	ObjParams.AddObjectTypesToQuery(ECC_WorldStatic);
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(EnzzoFrostStream), false, OwnerActor);
 	World->OverlapMultiByObjectType(Hits, Origin + AimDir * (RangeCm * 0.5f), FQuat::Identity, ObjParams, FCollisionShape::MakeSphere(RangeCm * 0.55f), Query);
+
+	UEdenDestructionManagerSubsystem* FrostDestMgr = World->GetSubsystem<UEdenDestructionManagerSubsystem>();
+	if (FrostDestMgr && FVector::DistSquared(Origin, AimPoint) <= RangeCm * RangeCm)
+	{
+		// Freeze eligible ground surfaces cleanly (capped by MAX_GROUND_IMPACTS FIFO)
+		FrostDestMgr->ApplyGroundImpact(AimPoint, EEdenGroundImpactKind::FrostPatch, 175.0f);
+	}
 
 	UNiagaraSystem* FrostImpact = (Spells.Num() > 1) ? Spells[1].Impact.Get() : nullptr;
 	TSet<AActor*> Seen;
@@ -1816,7 +1838,16 @@ void UEnzzoMagicComponent::FrostStreamTick()
 			}
 		}
 
-		if (UEdenDestructibleComponent* EnvDest = HitActor->FindComponentByClass<UEdenDestructibleComponent>())
+		if (FrostDestMgr)
+		{
+			FEdenEnvDamageEvent FrostEv;
+			FrostEv.Channel = EEdenDamageChannel::Frost;
+			FrostEv.RawAmount = 0.15f * FrostMult;
+			FrostEv.Origin = Origin;
+			FrostEv.Direction = AimDir;
+			FrostDestMgr->ApplyMagicOrWeaponImpact(HitActor, FrostEv);
+		}
+		else if (UEdenDestructibleComponent* EnvDest = HitActor->FindComponentByClass<UEdenDestructibleComponent>())
 		{
 			FEdenEnvDamageEvent FrostEv;
 			FrostEv.Channel = EEdenDamageChannel::Frost;
