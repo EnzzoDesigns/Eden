@@ -291,12 +291,19 @@ protected:
 	TArray<FVector> ZigZagWaypoints;
 	int32 ZigZagWaypointIndex = 0;
 	FVector ZigZagSegmentStart = FVector::ZeroVector;
+	FVector ZigZagActiveTargetWp = FVector::ZeroVector;
 	float ZigZagSegmentAlpha = 0.0f;
+	bool bZigZagStepMoving = false;
+	bool bPaidZigZagStamina = false;
 	float ZigZagFinishBannerRemaining = 0.0f;
 	float SavedCameraFOV = 90.0f;
 	bool bSavedCameraFOV = false;
+	bool bSavedCameraLag = false;
+	float SavedCameraLagSpeed = 10.0f;
+	bool bHasSavedCameraLag = false;
 
 	void UpdateZigZagBlitz(float DeltaTime);
+	void BuildZigZagWaypoints();
 	void FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObjectPtr<AActor>& OutTargetActor, float& OutDistCm) const;
 	void BeginZigZagSlowMo();
 	void BeginZigZagExecution();
