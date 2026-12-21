@@ -168,6 +168,25 @@ void AEdenArrowProjectile::BeginPlay()
 	Super::BeginPlay();
 }
 
+void AEdenArrowProjectile::K2_DestroyActor()
+{
+	if (!bSpawnSettled)
+	{
+		// Blueprint EventGraph called DestroyActor synchronously during FinishSpawningActor!
+		// Defer cleanly so BP_EdenHUD can finish Set EffectId & Set ChargedDamage without pending-kill runtime errors.
+		SetActorHiddenInGame(true);
+		SetActorEnableCollision(false);
+		if (ProjectileMovement)
+		{
+			ProjectileMovement->StopMovementImmediately();
+			ProjectileMovement->Deactivate();
+		}
+		SetLifeSpan(0.25f);
+		return;
+	}
+	Super::K2_DestroyActor();
+}
+
 void AEdenArrowProjectile::NotifyActorBeginOverlap(AActor* OtherActor)
 {
 	if (!bSpawnSettled)

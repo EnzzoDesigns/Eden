@@ -22,6 +22,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Combat|Arrow")
 	void ConfigureElementalArrow(EEdenWeaponElement InElement);
 
+	/** Defers any Blueprint DestroyActor call during FinishSpawningActor so BP_EdenHUD can safely set EffectId & ChargedDamage. */
+	virtual void K2_DestroyActor() override;
+
 protected:
 	virtual void PreRegisterAllComponents() override;
 	virtual void BeginPlay() override;
