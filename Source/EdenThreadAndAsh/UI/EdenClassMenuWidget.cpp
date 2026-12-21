@@ -1112,6 +1112,17 @@ void UEdenClassMenuWidget::HandleRestoreLibrary()
 	SetStatusMessage(ForwardToLegacyButton({ TEXT("Library") }) ? TEXT("Library restoration requested.") : TEXT("Library upgrade ready (requires 40 Gold)."));
 }
 
+FReply UEdenClassMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	const FKey Key = InKeyEvent.GetKey();
+	if (Key == EKeys::Escape || Key == EKeys::M || Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Right)
+	{
+		HandleResumeAdventure();
+		return FReply::Handled();
+	}
+	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+}
+
 FReply UEdenClassMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	const FKey Key = InKeyEvent.GetKey();

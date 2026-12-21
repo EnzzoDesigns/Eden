@@ -201,6 +201,32 @@ void AEdenPlayerCharacter::Tick(float DeltaTime)
 		CurrentStamina = FMath::Min(MaxStamina, CurrentStamina + (StaminaRegenRate * DeltaTime));
 	}
 
+	// Animate crisp 360-degree barrel roll on sideways Zenitsu Blitz Dash-Roll (restores exact BaseMeshRelRot on finish)
+	if (bBlitzRolling)
+	{
+		BlitzRollElapsed += DeltaTime;
+		const float Alpha = FMath::Clamp(BlitzRollElapsed / FMath::Max(0.05f, BlitzRollDuration), 0.0f, 1.0f);
+		if (USkeletalMeshComponent* CharMesh = GetMesh())
+		{
+			if (Alpha >= 1.0f)
+			{
+				CharMesh->SetRelativeRotation(BaseMeshRelRot);
+				bBlitzRolling = false;
+			}
+			else
+			{
+				const float Ease = 1.0f - (1.0f - Alpha) * (1.0f - Alpha);
+				FRotator R = BaseMeshRelRot;
+				R.Pitch += 360.0f * Ease * BlitzRollSign;
+				CharMesh->SetRelativeRotation(R);
+			}
+		}
+		else
+		{
+			bBlitzRolling = false;
+		}
+	}
+
 	// Bow charging
 	if (bIsAiming)
 	{
@@ -462,16 +488,26 @@ void AEdenPlayerCharacter::ReleaseFireBow()
 
 void AEdenPlayerCharacter::PerformDodge()
 {
-	if (bIsDodging || CurrentStamina < 15.0f) return;
+	if (bIsDodging || CurrentStamina < BlitzStaminaCost) return;
 	if (MagicComponent) MagicComponent->InterruptCast();
 
-	CurrentStamina = FMath::Max(0.0f, CurrentStamina - 15.0f);
+	CurrentStamina = FMath::Max(0.0f, CurrentStamina - BlitzStaminaCost);
 	bIsDodging = true;
 	bIsAiming = false;
 
+	// Track Zenitsu-style Zig-Zag Blitz chain (chaining within 0.85s escalates flash speed!)
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if (Now - LastBlitzTime <= 0.85)
+	{
+		BlitzComboCount = FMath::Min(BlitzComboCount + 1, 4);
+	}
+	else
+	{
+		BlitzComboCount = 1;
+	}
+	LastBlitzTime = Now;
+
 	// 360-degree Blitz Dash direction: read live Left Stick & WASD input relative to camera yaw
-	// so you can Blitz left, right, forward, backward, or diagonally!
-	FVector BlitzDir = FVector::ZeroVector;
 	const FRotator YawRot = Controller ? FRotator(0.f, Controller->GetControlRotation().Yaw, 0.f) : FRotator(0.f, GetActorRotation().Yaw, 0.f);
 	const FVector CamFwd = FRotationMatrix(YawRot).GetUnitAxis(EAxis::X);
 	const FVector CamRight = FRotationMatrix(YawRot).GetUnitAxis(EAxis::Y);
@@ -492,7 +528,30 @@ void AEdenPlayerCharacter::PerformDodge()
 		if (PC->IsInputKeyDown(EKeys::D)) { InputRight += 1.0f; }
 		if (PC->IsInputKeyDown(EKeys::A)) { InputRight -= 1.0f; }
 	}
-	if (!FMath::IsNearlyZero(InputFwd) || !FMath::IsNearlyZero(InputRight))
+
+	const bool bSidewaysBlitz = FMath::Abs(InputRight) > 0.25f;
+	FVector BlitzDir = FVector::ZeroVector;
+	if (bSidewaysBlitz && InputFwd >= -0.25f)
+	{
+		// Zenitsu Zig-Zag Flash: sideways B+Left / B+Right launches diagonally FORWARD + SIDEWAYS
+		// so spamming Left -> Right -> Left -> Right zig-zags rapidly toward the enemy while dodging!
+		const float SideSign = (InputRight >= 0.0f) ? 1.0f : -1.0f;
+		BlitzDir = CamFwd * 0.72f + CamRight * (SideSign * 0.88f);
+
+		// Trigger crisp 360-degree sideways Dash-Roll
+		if (USkeletalMeshComponent* CharMesh = GetMesh())
+		{
+			if (!bBlitzRolling)
+			{
+				BaseMeshRelRot = CharMesh->GetRelativeRotation();
+			}
+			bBlitzRolling = true;
+			BlitzRollElapsed = 0.0f;
+			BlitzRollDuration = 0.24f;
+			BlitzRollSign = SideSign;
+		}
+	}
+	else if (!FMath::IsNearlyZero(InputFwd) || !FMath::IsNearlyZero(InputRight))
 	{
 		BlitzDir = CamFwd * InputFwd + CamRight * InputRight;
 	}
@@ -504,12 +563,12 @@ void AEdenPlayerCharacter::PerformDodge()
 	{
 		BlitzDir = CamFwd;
 	}
+
 	BlitzDir.Z = 0.0f;
 	if (!BlitzDir.Normalize())
 	{
 		BlitzDir = GetActorForwardVector();
 	}
-	// Only snap facing to BlitzDir when not locked to camera yaw (Owl Mage keeps aiming forward while side-blitzing!)
 	if (!bUseControllerRotationYaw)
 	{
 		SetActorRotation(BlitzDir.Rotation());
@@ -519,21 +578,28 @@ void AEdenPlayerCharacter::PerformDodge()
 	{
 		SavedGravityScale = Move->GravityScale;
 		SavedGroundFriction = Move->GroundFriction;
-		Move->GravityScale = 0.15f;
-		Move->GroundFriction = 0.5f;
+		Move->GravityScale = 0.12f;
+		Move->GroundFriction = 0.4f;
 	}
 
-	// Blazing Blitz burst (1850 cm/s) + crisp wind shockwave ring behind character
-	const FVector LaunchVelocity = BlitzDir * 1850.0f + FVector(0.f, 0.f, 110.f);
+	// Escalating Zenitsu Blitz burst speed (1950 -> 2450 cm/s on chained zig-zags!)
+	const float BlitzSpeed = 1950.0f + (BlitzComboCount - 1) * 165.0f;
+	const FVector LaunchVelocity = BlitzDir * BlitzSpeed + FVector(0.f, 0.f, 95.f);
 	LaunchCharacter(LaunchVelocity, true, true);
 
 	if (UWorld* W = GetWorld())
 	{
-		AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::WindGustRings, GetActorLocation() - BlitzDir * 40.0f, -BlitzDir, 220.0f);
+		AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::WindGustRings, GetActorLocation() - BlitzDir * 45.0f, -BlitzDir, 240.0f + BlitzComboCount * 35.0f);
+		if (bSidewaysBlitz)
+		{
+			// Golden-electric flash spark at each zig-zag pivot point
+			AEdenMagicVfxActor::SpawnEffect(W, EEdenVfxPreset::FireboltBurst, GetActorLocation(), BlitzDir, 130.0f);
+		}
 	}
 
-	GetWorldTimerManager().SetTimer(BlitzGravityTimerHandle, this, &AEdenPlayerCharacter::EndBlitzGravityDip, 0.22f, false);
-	GetWorldTimerManager().SetTimer(DodgeTimerHandle, this, &AEdenPlayerCharacter::ResetDodge, 0.42f, false);
+	GetWorldTimerManager().SetTimer(BlitzGravityTimerHandle, this, &AEdenPlayerCharacter::EndBlitzGravityDip, 0.20f, false);
+	// Snappy 0.28s cadence so spamming B+Left -> B+Right zig-zags fluidly until stamina runs low!
+	GetWorldTimerManager().SetTimer(DodgeTimerHandle, this, &AEdenPlayerCharacter::ResetDodge, 0.28f, false);
 }
 
 void AEdenPlayerCharacter::EndBlitzGravityDip()
