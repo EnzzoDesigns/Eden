@@ -354,6 +354,7 @@ FEdenZigZagBlitzHudState AEdenPlayerCharacter::GetZigZagBlitzHudState() const
 	Out.TargetDistanceCm = ZigZagTargetDistanceCm;
 	Out.bHasEnemyTarget = ZigZagTargetActor.IsValid();
 	Out.TargetWorldLocation = ZigZagTargetActor.IsValid() ? ZigZagTargetActor->GetActorLocation() : ZigZagTargetLocation;
+	Out.TargetDisplayName = ZigZagTargetActor.IsValid() ? ZigZagTargetActor->GetClass()->GetName() : TEXT("NONE");
 	Out.bIsMovingStep = bZigZagStepMoving || (BlitzState == EEdenBlitzState::Executing);
 	Out.LowStaminaBannerRemaining = LowStaminaBannerRemaining;
 	return Out;
@@ -506,39 +507,45 @@ void AEdenPlayerCharacter::CancelZigZagBlitz()
 static int32 ClassifyBlitzTargetTier(const AActor* Candidate, const AActor* Self)
 {
 	if (!Candidate || Candidate == Self || Candidate->IsActorBeingDestroyed()) { return 0; }
+	// NEVER lock onto hidden actors, attached weapons/accessories, player heroes, or controllers/cameras
+	if (Candidate->IsHidden() || Candidate->GetOwner() == Self || Candidate->IsAttachedTo(Self)) { return 0; }
 	if (Candidate->IsA(AEdenPlayerCharacter::StaticClass())) { return 0; }
 
 	const FString ClsName = Candidate->GetClass()->GetName();
-	const FString ActName = Candidate->GetName();
+	if (ClsName.Contains(TEXT("Camera")) || ClsName.Contains(TEXT("Controller")) || ClsName.Contains(TEXT("HUD")) ||
+		ClsName.Contains(TEXT("TargetPoint")) || ClsName.Contains(TEXT("Weapon")) || ClsName.Contains(TEXT("Arrow")) ||
+		ClsName.Contains(TEXT("Vfx")) || ClsName.Contains(TEXT("Lightning")) || ClsName.Contains(TEXT("Decal")))
+	{
+		return 0;
+	}
 
-	// Tier 3 (Highest priority): Live Bosses, Enemies, Creatures, Target Dummies
+	// Tier 3 (Highest priority): Real Enemies & Bosses ONLY
 	if (const AEdenBossCharacter* Boss = Cast<AEdenBossCharacter>(Candidate))
 	{
 		return (Boss->CurrentHealth > 0.0f) ? 3 : 0;
 	}
 	if (!ClsName.Contains(TEXT("NPC")))
 	{
-		if (Candidate->IsA(APawn::StaticClass()) ||
-			ClsName.Contains(TEXT("Enemy")) || ClsName.Contains(TEXT("Boss")) || ClsName.Contains(TEXT("MagicProp")) ||
-			ActName.Contains(TEXT("Enemy")) || ActName.Contains(TEXT("Guardian")) || ActName.Contains(TEXT("Jackal")) ||
-			ActName.Contains(TEXT("Drake")) || ActName.Contains(TEXT("Dummy")) || ActName.Contains(TEXT("Target")))
+		if (ClsName.Contains(TEXT("Enemy")) || ClsName.Contains(TEXT("Boss")) ||
+			ClsName.Contains(TEXT("Monster")) || ClsName.Contains(TEXT("Mob")))
 		{
 			return 3;
 		}
-		if (Candidate->FindComponentByClass<USkeletalMeshComponent>() != nullptr)
+		if (Candidate->IsA(ACharacter::StaticClass()) || Candidate->IsA(APawn::StaticClass()))
 		{
 			return 3;
 		}
 	}
 
-	// Tier 2: Destructible structures / props
-	if (Candidate->FindComponentByClass<UEdenDestructibleComponent>() != nullptr)
+	// Tier 2: Magic Prop target dummies ONLY when directly aimed at
+	if (ClsName.Contains(TEXT("EnzzoMagicProp")))
 	{
 		return 2;
 	}
 
-	// Tier 1: Any other standing character/NPC so testing near town/spawn still dynamically scales distance!
-	if (Candidate->IsA(APawn::StaticClass()) || Candidate->FindComponentByClass<USkeletalMeshComponent>() != nullptr)
+	// Tier 1: Standing NPCs ONLY when directly under the center crosshair (so player can test near town if desired,
+	// without ever accidentally pulling toward a bystander when aiming at an enemy!)
+	if (ClsName.Contains(TEXT("NPC")))
 	{
 		return 1;
 	}
@@ -548,15 +555,15 @@ static int32 ClassifyBlitzTargetTier(const AActor* Candidate, const AActor* Self
 
 int32 AEdenPlayerCharacter::ComputeBlitzStepCount(float DistCm)
 {
-	// Dynamic distance-based button count: closer = fewer buttons (2), farther = more buttons (up to 10)
-	if (DistCm < 420.0f)  { return 2; }
-	if (DistCm < 750.0f)  { return 3; }
-	if (DistCm < 1120.0f) { return 4; }
-	if (DistCm < 1550.0f) { return 5; }
-	if (DistCm < 2050.0f) { return 6; }
-	if (DistCm < 2600.0f) { return 7; }
-	if (DistCm < 3200.0f) { return 8; }
-	if (DistCm < 3900.0f) { return 9; }
+	// Dynamic distance-based button count (~300-400 cm per step): closer = 2 buttons, farther = up to 10 buttons!
+	if (DistCm < 350.0f)  { return 2; }
+	if (DistCm < 650.0f)  { return 3; }
+	if (DistCm < 950.0f)  { return 4; }
+	if (DistCm < 1300.0f) { return 5; }
+	if (DistCm < 1700.0f) { return 6; }
+	if (DistCm < 2150.0f) { return 7; }
+	if (DistCm < 2650.0f) { return 8; }
+	if (DistCm < 3200.0f) { return 9; }
 	return 10;
 }
 
@@ -587,7 +594,6 @@ void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObj
 
 	if (UWorld* W = GetWorld())
 	{
-		// Unified aim-cone scan from BOTH player position (2D) and camera ray (3D) so close (60cm) AND distant (8500cm) targets ALWAYS lock reliably!
 		for (TActorIterator<AActor> It(W); It; ++It)
 		{
 			AActor* A = *It;
@@ -596,23 +602,25 @@ void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObj
 
 			const FVector TLoc = A->GetActorLocation();
 			const float Dist2D = FVector::Dist2D(MyLoc, TLoc);
-			const float MaxRange = (Tier >= 3) ? 8500.0f : 5000.0f;
+			const float MaxRange = (Tier >= 3) ? 8500.0f : 4000.0f;
 			if (Dist2D < 50.0f || Dist2D > MaxRange) { continue; }
 
 			FVector FromPlayer2D = TLoc - MyLoc;
 			FromPlayer2D.Z = 0.0f;
 			const float PlayerDot = FromPlayer2D.IsNearlyZero() ? 1.0f : FVector::DotProduct(FromPlayer2D.GetSafeNormal(), AimDirFlat);
+			if (PlayerDot < 0.25f) { continue; } // Must be clearly in front of the player
 
 			const FVector FromCam3D = (TLoc + FVector(0.f, 0.f, 55.f)) - AimOrigin;
 			const float CamDot = FromCam3D.IsNearlyZero() ? 1.0f : FVector::DotProduct(FromCam3D.GetSafeNormal(), AimDir);
 
-			// Target must be generally ahead of the player/camera (use best of 2D player forward or 3D camera ray)
+			// Strict crosshair focus for Tier 1/2 (NPC/Prop) so nearby bystanders/crates NEVER hijack an enemy lock!
+			// Generous forward cone for Tier 3 (Real Enemies/Bosses) so aiming near them always locks on!
 			const float BestDot = FMath::Max(PlayerDot, CamDot);
-			const float MinDot = (Tier >= 3) ? 0.30f : 0.60f;
-			if (PlayerDot < 0.05f || BestDot < MinDot) { continue; }
+			const float MinRequiredDot = (Tier >= 3) ? 0.72f : 0.94f;
+			if (BestDot < MinRequiredDot) { continue; }
 
-			// Strongly prefer higher tier, then crosshair alignment, then proximity
-			const float Score = BestDot * 1400.0f - Dist2D * 0.035f;
+			// Score primarily by crosshair accuracy so you lock onto the EXACT enemy you are aiming at
+			const float Score = CamDot * 2000.0f + PlayerDot * 600.0f - Dist2D * 0.02f;
 			if (Tier > BestTier || (Tier == BestTier && Score > BestScore))
 			{
 				BestTier = Tier;
@@ -631,7 +639,7 @@ void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObj
 		return;
 	}
 
-	// Open-field practice fallback when no target exists ahead
+	// Open-field fallback when no enemy/target is in front of you
 	OutDistCm = 1400.0f;
 	OutTargetPos = MyLoc + AimDirFlat * OutDistCm;
 }

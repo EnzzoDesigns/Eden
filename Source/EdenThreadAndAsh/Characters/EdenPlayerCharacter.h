@@ -65,6 +65,9 @@ struct FEdenZigZagBlitzHudState
 	FVector TargetWorldLocation = FVector::ZeroVector;
 
 	UPROPERTY(BlueprintReadOnly)
+	FString TargetDisplayName;
+
+	UPROPERTY(BlueprintReadOnly)
 	bool bIsMovingStep = false;
 
 	UPROPERTY(BlueprintReadOnly)

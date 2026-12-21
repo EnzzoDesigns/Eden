@@ -1088,8 +1088,9 @@ void AEdenHUD::DrawHUD()
 		DrawRect(FLinearColor(1.0f, 0.84f, 0.18f, 0.95f), X, Y + PanelH - 4.0f, PanelW, 4.0f);
 
 		const float DistFeet = S.TargetDistanceCm / 30.48f;
-		const FString Header = FString::Printf(TEXT("ZIG-ZAG BLITZ  [SLOW MOTION]  —  %s  (%.0f FT)"),
-			S.bHasEnemyTarget ? TEXT("TARGET LOCKED") : TEXT("FORWARD FLASH"), DistFeet);
+		const FString Header = S.bHasEnemyTarget
+			? FString::Printf(TEXT("ZIG-ZAG BLITZ  —  LOCKED: %s  (%.0f FT • %d STEPS)"), *S.TargetDisplayName, DistFeet, S.RequiredSteps)
+			: FString::Printf(TEXT("ZIG-ZAG BLITZ  —  NO TARGET LOCKED  (%.0f FT • %d STEPS)"), DistFeet, S.RequiredSteps);
 		DrawText(Header, FLinearColor(1.0f, 0.92f, 0.45f, 1.0f), X + 22.0f, Y + 12.0f, Font, 1.15f);
 
 		// Big flashing active direction prompt
