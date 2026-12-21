@@ -23,7 +23,7 @@
 
 AEnzzoGravityField::AEnzzoGravityField()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
 
 	Sphere = CreateDefaultSubobject<USphereComponent>(TEXT("Influence"));
 	RootComponent = Sphere;
@@ -149,16 +149,103 @@ void AEnzzoGravityField::ConfigureSingularity(float InRadiusCm, float InMaxDurat
 	FlingSpeedCm = InFlingSpeedCm;
 	bFlingOnEnd = true;
 	DistortionVfx = Vfx;
+	ActiveMetrics.RadiusCm = InRadiusCm;
+	ActiveMetrics.DurationSec = InMaxDurationSec;
+	ActiveMetrics.VisualScaleMult = FMath::Clamp(InRadiusCm / 1250.0f, 0.75f, 2.2f);
 	if (Vfx && Effect)
 	{
 		Effect->SetAsset(Vfx);
+	}
+	SyncVisualScaleToMetrics();
+}
+
+void AEnzzoGravityField::ConfigureSingularityWithMetrics(const FEdenSingularityMetrics& InMetrics, UNiagaraSystem* Vfx)
+{
+	ActiveMetrics = InMetrics;
+	Radius = InMetrics.RadiusCm;
+	Duration = InMetrics.DurationSec;
+	Force = FEnzzoMagicLabConfig::SingularityPullForce * InMetrics.PullPower;
+	bFlingOnEnd = true;
+	DistortionVfx = Vfx;
+	if (Vfx && Effect)
+	{
+		Effect->SetAsset(Vfx);
+	}
+	if (Sphere)
+	{
+		Sphere->SetSphereRadius(Radius);
+	}
+	SyncVisualScaleToMetrics();
+}
+
+void AEnzzoGravityField::SetDesiredLocation(const FVector& NewWorldLocation)
+{
+	DesiredWorldLocation = NewWorldLocation;
+	bHasDesiredLocation = true;
+}
+
+void AEnzzoGravityField::SyncVisualScaleToMetrics()
+{
+	// Synchronize visual accretion disc, lensing rings, core & runic rings directly to actual gravitational radius & power!
+	const float VisScale = FMath::Clamp(ActiveMetrics.VisualScaleMult, 0.85f, 2.1f);
+	const float PulseBoost = (ConsumptionPulseRemaining > 0.0f) ? (1.0f + 0.22f * (ConsumptionPulseRemaining / 0.35f)) : 1.0f;
+
+	if (CoreMesh)            { CoreMesh->SetRelativeScale3D(FVector(1.65f * FMath::Lerp(1.0f, VisScale, 0.55f))); }
+	if (EnergyRingMesh)      { EnergyRingMesh->SetRelativeScale3D(FVector(8.5f * VisScale, 8.5f * VisScale, 1.0f)); }
+	if (EnergyRingTopMesh)   { EnergyRingTopMesh->SetRelativeScale3D(FVector(8.5f * VisScale, 8.5f * VisScale, 1.0f)); }
+	if (LensingHaloMesh)     { LensingHaloMesh->SetRelativeScale3D(FVector(4.8f * VisScale * PulseBoost, 4.8f * VisScale * PulseBoost, 1.0f)); }
+	if (LensingInnerRimMesh) { LensingInnerRimMesh->SetRelativeScale3D(FVector(2.95f * VisScale * PulseBoost, 2.95f * VisScale * PulseBoost, 1.0f)); }
+	if (InnerPhotonRing)     { InnerPhotonRing->SetRelativeScale3D(FVector(4.0f * VisScale, 4.0f * VisScale, 1.0f)); }
+	if (InnerPhotonTopMesh)  { InnerPhotonTopMesh->SetRelativeScale3D(FVector(4.0f * VisScale, 4.0f * VisScale, 1.0f)); }
+	if (UpperRuneRing)       { UpperRuneRing->SetRelativeScale3D(FVector(4.8f * VisScale, 4.8f * VisScale, 1.0f)); }
+	if (LowerRuneRing)       { LowerRuneRing->SetRelativeScale3D(FVector(4.4f * VisScale, 4.4f * VisScale, 1.0f)); }
+}
+
+void AEnzzoGravityField::Tick(float DeltaTime)
+{
+	Super::Tick(DeltaTime);
+	if (bReleased) { return; }
+
+	// Smoothly glide the black hole toward the player's aimed world point while holding Singularity!
+	if (bHasDesiredLocation)
+	{
+		const FVector CurLoc = GetActorLocation();
+		const FVector NextLoc = FMath::VInterpTo(CurLoc, DesiredWorldLocation, DeltaTime, 5.5f);
+		SetActorLocation(NextLoc, false);
+	}
+
+	// Keep gravitational lensing rings smoothly billboarded toward camera at full frame rate
+	if (UWorld* World = GetWorld())
+	{
+		if (APlayerController* PC = UGameplayStatics::GetPlayerController(World, 0))
+		{
+			FVector CamLoc;
+			FRotator CamRot;
+			PC->GetPlayerViewPoint(CamLoc, CamRot);
+			const FVector ToCam = (CamLoc - GetActorLocation()).GetSafeNormal();
+			if (!ToCam.IsNearlyZero())
+			{
+				const FRotator BillboardRot = FRotationMatrix::MakeFromZ(ToCam).Rotator();
+				if (LensingHaloMesh)     { LensingHaloMesh->SetWorldRotation(BillboardRot); }
+				if (LensingInnerRimMesh) { LensingInnerRimMesh->SetWorldRotation(BillboardRot); }
+			}
+		}
+	}
+
+	if (ConsumptionPulseRemaining > 0.0f)
+	{
+		ConsumptionPulseRemaining = FMath::Max(0.0f, ConsumptionPulseRemaining - DeltaTime);
+		SyncVisualScaleToMetrics();
 	}
 }
 
 void AEnzzoGravityField::BeginPlay()
 {
 	Super::BeginPlay();
+	DesiredWorldLocation = GetActorLocation();
+	bHasDesiredLocation = true;
 	Sphere->SetSphereRadius(Radius);
+	SyncVisualScaleToMetrics();
 
 	if (CoreMesh)
 	{
@@ -355,55 +442,75 @@ void AEnzzoGravityField::ApplyPull()
 			continue;
 		}
 
-		// Event Horizon Devour: anything sucked into the core (< 125 cm) is consumed & archived cleanly (never comes back out!)
-		if (Dist < 125.0f)
-		{
-			ConsumeAndArchiveActor(A);
-			continue;
-		}
-
 		const float Falloff = FMath::Max(0.25f, FEnzzoMagicRules::BlastFalloff(Dist, Radius));
 		const FVector Dir = Delta / FMath::Max(1.0f, Dist);
-
-		// Spaghettification shrink as objects/enemies approach the event horizon (< 260 cm)
-		if (Dist < 260.0f && (A->IsA<APawn>() || (H.GetComponent() && H.GetComponent()->IsSimulatingPhysics())))
-		{
-			const float ShrinkAlpha = FMath::Clamp((Dist - 125.0f) / 135.0f, 0.12f, 1.0f);
-			A->SetActorScale3D(FVector(FMath::Lerp(0.12f, 1.0f, ShrinkAlpha)));
-		}
+		const float HorizonRadiusCm = 135.0f * FMath::Lerp(1.0f, ActiveMetrics.VisualScaleMult, 0.45f);
 
 		if (ACharacter* C = Cast<ACharacter>(A))
 		{
+			UEnzzoMagicStatusComponent* Status = C->FindComponentByClass<UEnzzoMagicStatusComponent>();
+			if (!Status)
+			{
+				Status = NewObject<UEnzzoMagicStatusComponent>(C);
+				C->AddInstanceComponent(Status);
+				Status->RegisterComponent();
+			}
+
+			Status->AddGravityExposure(FEnzzoMagicLabConfig::SingularityPullIntervalSec);
+			const FEdenGravityResistanceProfile ResProfile = Status->ResolveGravityResistance();
+			const FEdenGravityPullOutcome Outcome = FEnzzoMagicRules::EvaluateGravitationalPull(
+				ActiveMetrics,
+				ResProfile,
+				Falloff,
+				Status->GetSustainedGravityExposure());
+
+			// Event Horizon Devour: only consumes high-resistance targets if EventHorizonPower overcomes their resistance!
+			if (Dist < HorizonRadiusCm && Outcome.bCanConsumeAtHorizon)
+			{
+				ConsumeAndArchiveActor(C);
+				continue;
+			}
+
+			// Visible non-distorting struggle: bracing lean, tremor, slowed walk/anim scaled by resistance vs pull power!
+			Status->ApplyGravitationalStruggle(Center, Outcome.StruggleState, Outcome.StruggleIntensity, Outcome.MovementSpeedScale, 0.32f);
+
+			// Spaghettification shrink as overwhelmed/losing-ground enemies approach the event horizon
+			if (Dist < HorizonRadiusCm * 2.1f && Outcome.bCanConsumeAtHorizon)
+			{
+				const float ShrinkAlpha = FMath::Clamp((Dist - HorizonRadiusCm) / (HorizonRadiusCm * 1.1f), 0.14f, 1.0f);
+				C->SetActorScale3D(FVector(FMath::Lerp(0.14f, 1.0f, ShrinkAlpha)));
+			}
+
 			if (C->GetCharacterMovement())
 			{
-				// Direct relentless inward pull straight into the black hole (no wild orbiting/flinging)
-				C->LaunchCharacter(Dir * (640.0f * Falloff) + FVector(0.f, 0.f, 45.f * Falloff), true, true);
-				UEnzzoMagicStatusComponent* Status = C->FindComponentByClass<UEnzzoMagicStatusComponent>();
-				if (!Status)
-				{
-					Status = NewObject<UEnzzoMagicStatusComponent>(C);
-					C->AddInstanceComponent(Status);
-					Status->RegisterComponent();
-				}
-				if (Status)
-				{
-					Status->ApplySlow(0.75f, 0.30f);
-				}
+				// Resisting bosses/elites still retain footing and can fight/advance; overwhelmed targets get dragged straight in!
+				const bool bOverrideXY = (Outcome.StruggleState == EEdenGravityStruggleState::Overwhelmed);
+				const float UpLift = (Outcome.StruggleState == EEdenGravityStruggleState::Resisting) ? 0.0f : (35.0f * Falloff);
+				C->LaunchCharacter(Dir * Outcome.PullVelocityCmPerSec + FVector(0.f, 0.f, UpLift), bOverrideXY, false);
 			}
 		}
 		else if (UPrimitiveComponent* P = H.GetComponent(); P && P->IsSimulatingPhysics())
 		{
+			if (Dist < HorizonRadiusCm)
+			{
+				ConsumeAndArchiveActor(A);
+				continue;
+			}
+			if (Dist < HorizonRadiusCm * 2.2f)
+			{
+				const float ShrinkAlpha = FMath::Clamp((Dist - HorizonRadiusCm) / (HorizonRadiusCm * 1.2f), 0.14f, 1.0f);
+				A->SetActorScale3D(FVector(FMath::Lerp(0.14f, 1.0f, ShrinkAlpha)));
+			}
 			P->WakeRigidBody();
-			// Pull straight into the singularity core so debris is devoured instead of spinning wildly
-			const FVector PullVel = Dir * (1350.0f * Falloff);
-			P->SetPhysicsLinearVelocity(PullVel * 0.45f + P->GetPhysicsLinearVelocity() * 0.55f, false);
+			const FVector PullVel = Dir * (1450.0f * Falloff * ActiveMetrics.PullPower * ActiveMetrics.ConsumptionSpeedMult);
+			P->SetPhysicsLinearVelocity(PullVel * 0.48f + P->GetPhysicsLinearVelocity() * 0.52f, false);
 		}
 
 		if (SingDestMgr && !A->IsA<APawn>())
 		{
 			FEdenEnvDamageEvent GravEv;
 			GravEv.Channel = EEdenDamageChannel::Gravity;
-			GravEv.RawAmount = 0.12f * Falloff;
+			GravEv.RawAmount = 0.14f * Falloff * ActiveMetrics.PullPower;
 			GravEv.Origin = Center;
 			GravEv.Direction = Dir;
 			SingDestMgr->ApplyMagicOrWeaponImpact(A, GravEv);
@@ -436,6 +543,8 @@ void AEnzzoGravityField::ConsumeAndArchiveActor(AActor* Target)
 	}
 
 	ArchivedActors.Add(Target);
+	ConsumptionPulseRemaining = 0.35f;
+	SyncVisualScaleToMetrics();
 
 	// 1) Register lethal kill damage for enemies/bosses
 	if (bIsEnemyOrPawn)

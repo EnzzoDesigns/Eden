@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "Magic/EnzzoMagicRules.h"
 #include "EnzzoGravityField.generated.h"
 
 class USphereComponent;
@@ -26,6 +27,18 @@ public:
 
 	/** Phase 4 Singularity configure: holds vortex open until ReleaseAndFling() or MaxDuration expires. */
 	void ConfigureSingularity(float InRadiusCm, float InMaxDurationSec, float InPullForce, float InFlingSpeedCm, UNiagaraSystem* Vfx);
+
+	/** Upgraded Singularity configure: syncs physics radius, pull power, consumption speed, duration, horizon strength & visuals. */
+	void ConfigureSingularityWithMetrics(const FEdenSingularityMetrics& InMetrics, UNiagaraSystem* Vfx);
+
+	/** Smoothly repositions the active Singularity while the player moves their aim during hold. */
+	UFUNCTION(BlueprintCallable, Category = "MagicLab|Singularity")
+	void SetDesiredLocation(const FVector& NewWorldLocation);
+
+	UFUNCTION(BlueprintPure, Category = "MagicLab|Singularity")
+	int32 GetConsumedActorCount() const { return ArchivedActors.Num(); }
+
+	virtual void Tick(float DeltaTime) override;
 
 	/** Releases accumulated vortex energy, flinging all captured/nearby objects and enemies outward, then destroys self. */
 	UFUNCTION(BlueprintCallable, Category = "MagicLab|Singularity")
@@ -80,8 +93,13 @@ private:
 	void ApplyPull();
 	void HandleAutoRelease();
 	void ConsumeAndArchiveActor(AActor* Target);
+	void SyncVisualScaleToMetrics();
 
 	TSet<TWeakObjectPtr<AActor>> ArchivedActors;
+	FEdenSingularityMetrics ActiveMetrics;
+	FVector DesiredWorldLocation = FVector::ZeroVector;
+	bool bHasDesiredLocation = false;
+	float ConsumptionPulseRemaining = 0.0f;
 
 	float Radius = 800.0f;
 	float Duration = 6.0f;

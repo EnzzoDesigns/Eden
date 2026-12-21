@@ -504,6 +504,40 @@ void AEdenPlayerCharacter::CancelZigZagBlitz()
 	ZigZagTargetActor.Reset();
 }
 
+static bool IsEnemyActorDead(const AActor* Candidate)
+{
+	if (!Candidate) { return true; }
+	if (const AEdenBossCharacter* Boss = Cast<AEdenBossCharacter>(Candidate))
+	{
+		return Boss->CurrentHealth <= 0.0f;
+	}
+	for (const TCHAR* DeadPropName : { TEXT("IsDead"), TEXT("bIsDead") })
+	{
+		if (const FBoolProperty* BoolProp = CastField<FBoolProperty>(Candidate->GetClass()->FindPropertyByName(DeadPropName)))
+		{
+			if (BoolProp->GetPropertyValue_InContainer(Candidate))
+			{
+				return true;
+			}
+		}
+	}
+	for (const TCHAR* HpPropName : { TEXT("CurrentHealth"), TEXT("Health") })
+	{
+		if (const FProperty* Prop = Candidate->GetClass()->FindPropertyByName(HpPropName))
+		{
+			if (const FDoubleProperty* Dbl = CastField<FDoubleProperty>(Prop))
+			{
+				if (Dbl->GetPropertyValue_InContainer(Candidate) <= 0.0) { return true; }
+			}
+			else if (const FFloatProperty* Flt = CastField<FFloatProperty>(Prop))
+			{
+				if (Flt->GetPropertyValue_InContainer(Candidate) <= 0.0f) { return true; }
+			}
+		}
+	}
+	return false;
+}
+
 static int32 ClassifyBlitzTargetTier(const AActor* Candidate, const AActor* Self)
 {
 	if (!Candidate || Candidate == Self || Candidate->IsActorBeingDestroyed()) { return 0; }
@@ -519,10 +553,10 @@ static int32 ClassifyBlitzTargetTier(const AActor* Candidate, const AActor* Self
 		return 0;
 	}
 
-	// Tier 3 (Highest priority): Real Enemies & Bosses ONLY
-	if (const AEdenBossCharacter* Boss = Cast<AEdenBossCharacter>(Candidate))
+	// Tier 3 (Highest priority): Live Real Enemies & Bosses ONLY (skips dead BP_EdenEnemy & dead Bosses!)
+	if (IsEnemyActorDead(Candidate))
 	{
-		return (Boss->CurrentHealth > 0.0f) ? 3 : 0;
+		return 0;
 	}
 	if (!ClsName.Contains(TEXT("NPC")))
 	{

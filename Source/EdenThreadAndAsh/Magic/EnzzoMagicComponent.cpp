@@ -17,6 +17,8 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "Bosses/EdenBossCharacter.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/Character.h"
@@ -1098,6 +1100,14 @@ void UEnzzoMagicComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 		ActiveFrostStreamVfx->SetWorldLocationAndRotation(GetCastOriginWorld(), AimDir.Rotation());
 	}
 
+	// Movable Singularity: while player holds Singularity, smoothly follow their live aimed target/world point!
+	if (ActiveSingularity.IsValid())
+	{
+		UpdateAim();
+		const FVector DesiredSingLoc = ResolveSingularityAimPoint();
+		ActiveSingularity->SetDesiredLocation(DesiredSingLoc);
+	}
+
 	// Update Magic Lab cast state machine (smallmagic/combo.js)
 	FEnzzoCastFrameInput FrameInput;
 	FrameInput.Gather = bCharging
@@ -1526,6 +1536,101 @@ bool UEnzzoMagicComponent::LaunchLabProjectile(EEnzzoMagicLabSpell Kind, const F
 
 // ---- Phase 4 Extended Spells (Singularity, Wind, Frost, Explosion) ----
 
+FVector UEnzzoMagicComponent::ResolveSingularityAimPoint(TWeakObjectPtr<AActor>* OutLockedEnemy) const
+{
+	if (OutLockedEnemy) { OutLockedEnemy->Reset(); }
+	UWorld* World = GetWorld();
+	AActor* OwnerActor = GetOwner();
+	if (!World || !OwnerActor)
+	{
+		return AimPoint + FVector(0.f, 0.f, 240.f);
+	}
+
+	const float MaxRangeCm = FMath::Max(3600.0f, FEnzzoMagicLabConfig::SingularityCastRangeM * FEnzzoMagicLabConfig::MetersToCm);
+	const float ConeCos = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(SingularityAimAssistHalfAngleDeg, 4.0f, 45.0f)));
+	const FVector MyLoc = OwnerActor->GetActorLocation();
+
+	AActor* BestDirectEnemy = nullptr;
+	float BestDirectDot = 0.955f;
+	AActor* BestConeEnemy = nullptr;
+	float BestConeScore = -1e9f;
+
+	FCollisionQueryParams LosParams(SCENE_QUERY_STAT(SingularityLOS), false, OwnerActor);
+	if (ActiveSingularity.IsValid()) { LosParams.AddIgnoredActor(ActiveSingularity.Get()); }
+
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		AActor* A = *It;
+		if (!A || A == OwnerActor || A->IsHidden() || A->IsActorBeingDestroyed() || A->IsA(AEdenPlayerCharacter::StaticClass()))
+		{
+			continue;
+		}
+		const FString Cls = A->GetClass()->GetName();
+		if (Cls.Contains(TEXT("NPC")) || Cls.Contains(TEXT("Camera")) || Cls.Contains(TEXT("Controller")) || Cls.Contains(TEXT("HUD")))
+		{
+			continue;
+		}
+		const bool bIsEnemy = A->IsA(ACharacter::StaticClass()) || A->IsA(APawn::StaticClass()) || Cls.Contains(TEXT("Enemy")) || Cls.Contains(TEXT("Boss"));
+		if (!bIsEnemy) { continue; }
+
+		// Skip dead BP_EdenEnemy or dead Bosses
+		if (const AEdenBossCharacter* Boss = Cast<AEdenBossCharacter>(A))
+		{
+			if (Boss->CurrentHealth <= 0.0f) { continue; }
+		}
+		if (const FBoolProperty* DeadProp = CastField<FBoolProperty>(A->GetClass()->FindPropertyByName(TEXT("IsDead"))))
+		{
+			if (DeadProp->GetPropertyValue_InContainer(A)) { continue; }
+		}
+
+		const FVector TLoc = A->GetActorLocation() + FVector(0.f, 0.f, 65.f);
+		const float Dist = FVector::Dist(MyLoc, TLoc);
+		if (Dist < 120.0f || Dist > MaxRangeCm) { continue; }
+
+		const FVector ToT = (TLoc - AimOrigin).GetSafeNormal();
+		const float Dot = FVector::DotProduct(ToT, AimDir);
+		if (Dot < ConeCos) { continue; }
+
+		// Line-of-sight check so Singularity doesn't snap through solid walls
+		FHitResult LosHit;
+		if (World->LineTraceSingleByChannel(LosHit, AimOrigin, TLoc, ECC_Visibility, LosParams))
+		{
+			if (LosHit.GetActor() && LosHit.GetActor() != A)
+			{
+				continue;
+			}
+		}
+
+		if (Dot >= BestDirectDot)
+		{
+			BestDirectDot = Dot;
+			BestDirectEnemy = A;
+		}
+		const float Score = Dot * 1500.0f - Dist * 0.04f;
+		if (Score > BestConeScore)
+		{
+			BestConeScore = Score;
+			BestConeEnemy = A;
+		}
+	}
+
+	// Priority 1: Enemy directly under crosshair -> Priority 2: Enemy in aim-assist cone
+	AActor* ChosenEnemy = BestDirectEnemy ? BestDirectEnemy : BestConeEnemy;
+	if (ChosenEnemy)
+	{
+		if (OutLockedEnemy) { *OutLockedEnemy = ChosenEnemy; }
+		return ChosenEnemy->GetActorLocation() + FVector(0.f, 0.f, 220.f);
+	}
+
+	// Priority 3: World position under crosshair (capped at MaxRangeCm)
+	FVector WorldTarget = AimPoint;
+	if (FVector::Dist(MyLoc, WorldTarget) > MaxRangeCm)
+	{
+		WorldTarget = AimOrigin + AimDir * MaxRangeCm;
+	}
+	return WorldTarget + FVector(0.f, 0.f, 240.f);
+}
+
 void UEnzzoMagicComponent::BeginSingularity()
 {
 	const int32 Idx = static_cast<int32>(EEnzzoMagicLabSpell::Singularity);
@@ -1541,13 +1646,7 @@ void UEnzzoMagicComponent::BeginSingularity()
 	}
 
 	UpdateAim();
-	const float MaxRangeCm = FEnzzoMagicLabConfig::SingularityCastRangeM * FEnzzoMagicLabConfig::MetersToCm;
-	FVector SpawnLoc = AimPoint;
-	if (FVector::Dist(OwnerActor->GetActorLocation(), SpawnLoc) > MaxRangeCm)
-	{
-		SpawnLoc = AimOrigin + AimDir * MaxRangeCm;
-	}
-	SpawnLoc.Z += 310.0f;
+	const FVector SpawnLoc = ResolveSingularityAimPoint();
 
 	FActorSpawnParameters SpawnParams;
 	SpawnParams.Owner = OwnerActor;
@@ -1559,12 +1658,8 @@ void UEnzzoMagicComponent::BeginSingularity()
 	{
 		return;
 	}
-	Field->ConfigureSingularity(
-		FEnzzoMagicLabConfig::SingularityRadiusM * FEnzzoMagicLabConfig::MetersToCm,
-		FEnzzoMagicLabConfig::SingularityMaxDurationSec,
-		FEnzzoMagicLabConfig::SingularityPullForce,
-		FEnzzoMagicLabConfig::SingularityFlingSpeedMps * FEnzzoMagicLabConfig::MetersToCm,
-		GravityVfx);
+	const FEdenSingularityMetrics Metrics = FEnzzoMagicRules::ComputeSingularityMetrics(SingularityUpgrades);
+	Field->ConfigureSingularityWithMetrics(Metrics, GravityVfx);
 
 	ActiveSingularity = Field;
 	SetState(EEnzzoCastState::Casting);

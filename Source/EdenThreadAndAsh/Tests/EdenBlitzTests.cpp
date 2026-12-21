@@ -1,7 +1,12 @@
-// Automated 3-Loop Gameplay Verification for Dynamic Zig-Zag Blitz & Camera Aim Sensitivity.
+// Automated Regression Tests for:
+// 1. Dynamic Hold-B Zig-Zag Blitz (3-loop Close/Medium/Far against real BP_EdenEnemy & AEdenBossCharacter)
+// 2. Singularity Gravitational Resistance, Visible Struggle, 5-Attribute Upgrades & Movable Black Hole
 #include "Misc/AutomationTest.h"
 #include "Characters/EdenPlayerCharacter.h"
 #include "Bosses/EdenBossCharacter.h"
+#include "Magic/EnzzoMagicRules.h"
+#include "Magic/EnzzoGravityField.h"
+#include "Magic/EnzzoMagicStatusComponent.h"
 #include "Engine/TargetPoint.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
@@ -32,12 +37,18 @@ bool FEdenBlitzGameplayLoops3xTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("AimLookYawScale precision <= 0.30"), CDO && CDO->AimLookYawScale <= 0.30f);
 	TestTrue(TEXT("AimLookPitchScale precision <= 0.25"), CDO && CDO->AimLookPitchScale <= 0.25f);
 
-	// 3) Run 3 LIVE Gameplay Loops in a temporary game world with nearby distraction TargetPoints!
-	//    Close (280cm -> 2 steps), Medium (1150cm -> 5 steps), Far (2900cm -> 9 steps)
+	// 3) Run 3 LIVE Gameplay Loops against REAL BP_EdenEnemy (fallback AEdenBossCharacter if BP unavailable)
+	//    with nearby TargetPoint distractions to verify zero false locks!
 	UWorld* TestWorld = UWorld::CreateWorld(EWorldType::Game, false, TEXT("EdenBlitzLoopWorld"));
 	if (!TestNotNull(TEXT("Created test world"), TestWorld))
 	{
 		return false;
+	}
+
+	UClass* RealEnemyClass = LoadClass<AActor>(nullptr, TEXT("/Game/Characters/Enemies/BP_EdenEnemy.BP_EdenEnemy_C"));
+	if (!RealEnemyClass)
+	{
+		RealEnemyClass = AEdenBossCharacter::StaticClass();
 	}
 
 	const float LoopDistances[3] = { 280.0f, 1150.0f, 2900.0f };
@@ -50,10 +61,9 @@ bool FEdenBlitzGameplayLoops3xTest::RunTest(const FString& Parameters)
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
 		AEdenPlayerCharacter* Player = TestWorld->SpawnActor<AEdenPlayerCharacter>(FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
-		// Spawn a nearby TargetPoint right in front of the player to verify it NEVER hijacks enemy lock-on!
 		ATargetPoint* Distraction = TestWorld->SpawnActor<ATargetPoint>(FVector(150.f, 20.f, 100.f), FRotator::ZeroRotator, Params);
-		AEdenBossCharacter* Enemy = TestWorld->SpawnActor<AEdenBossCharacter>(FVector(EnemyDist, 0.f, 100.f), FRotator(0.f, 180.f, 0.f), Params);
-		if (!TestNotNull(TEXT("Spawned Player"), Player) || !TestNotNull(TEXT("Spawned Enemy"), Enemy))
+		AActor* Enemy = TestWorld->SpawnActor<AActor>(RealEnemyClass, FVector(EnemyDist, 0.f, 100.f), FRotator(0.f, 180.f, 0.f), Params);
+		if (!TestNotNull(TEXT("Spawned Player"), Player) || !TestNotNull(TEXT("Spawned Real Enemy"), Enemy))
 		{
 			TestWorld->DestroyWorld(false);
 			return false;
@@ -64,7 +74,8 @@ bool FEdenBlitzGameplayLoops3xTest::RunTest(const FString& Parameters)
 		float FoundDist = 0.0f;
 		Player->FindZigZagBlitzTarget(FoundPos, FoundActor, FoundDist);
 
-		TestTrue(FString::Printf(TEXT("Loop %d ignored TargetPoint & locked onto real enemy"), LoopIdx + 1), FoundActor.Get() == Enemy);
+		TestTrue(FString::Printf(TEXT("Loop %d ignored TargetPoint & locked onto real enemy (%s)"), LoopIdx + 1, *Enemy->GetClass()->GetName()),
+			FoundActor.Get() == Enemy);
 		TestTrue(FString::Printf(TEXT("Loop %d measured accurate distance (%.0f vs %.0f)"), LoopIdx + 1, FoundDist, EnemyDist),
 			FMath::Abs(FoundDist - EnemyDist) < 10.0f);
 		TestEqual(FString::Printf(TEXT("Loop %d dynamic step count"), LoopIdx + 1),
@@ -76,6 +87,81 @@ bool FEdenBlitzGameplayLoops3xTest::RunTest(const FString& Parameters)
 	}
 
 	TestWorld->DestroyWorld(false);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FEdenSingularityEvolutionTest,
+	"Eden.Magic.SingularityResistanceAndUpgrades",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FEdenSingularityEvolutionTest::RunTest(const FString& Parameters)
+{
+	// 1) Verify all 6 resistance tiers strictly increase & none are immune
+	const float RVeryLow  = FEdenGravityResistanceProfile::MakeForTier(EEdenGravityResistanceTier::VeryLow).ComputeTotalResistance();
+	const float RLow      = FEdenGravityResistanceProfile::MakeForTier(EEdenGravityResistanceTier::Low).ComputeTotalResistance();
+	const float RMed      = FEdenGravityResistanceProfile::MakeForTier(EEdenGravityResistanceTier::Medium).ComputeTotalResistance();
+	const float RHigh     = FEdenGravityResistanceProfile::MakeForTier(EEdenGravityResistanceTier::High).ComputeTotalResistance();
+	const float RVeryHigh = FEdenGravityResistanceProfile::MakeForTier(EEdenGravityResistanceTier::VeryHigh).ComputeTotalResistance();
+	const float RBoss     = FEdenGravityResistanceProfile::MakeForTier(EEdenGravityResistanceTier::ExtremelyHigh).ComputeTotalResistance();
+
+	TestTrue(TEXT("Resistance tiers strictly ascend"),
+		RVeryLow < RLow && RLow < RMed && RMed < RHigh && RHigh < RVeryHigh && RVeryHigh < RBoss);
+
+	// 2) Verify all 5 upgrade attributes scale monotonically from Level 1 to Level 5
+	FEdenSingularityUpgradeState Lv1, Lv3, Lv5;
+	Lv1.SetAllLevels(1);
+	Lv3.SetAllLevels(3);
+	Lv5.SetAllLevels(5);
+
+	const FEdenSingularityMetrics M1 = FEnzzoMagicRules::ComputeSingularityMetrics(Lv1);
+	const FEdenSingularityMetrics M3 = FEnzzoMagicRules::ComputeSingularityMetrics(Lv3);
+	const FEdenSingularityMetrics M5 = FEnzzoMagicRules::ComputeSingularityMetrics(Lv5);
+
+	TestTrue(TEXT("Expanded base radius >= 1200cm"), M1.RadiusCm >= 1200.0f);
+	TestTrue(TEXT("Radius scales Lv1 < Lv3 < Lv5"), M1.RadiusCm < M3.RadiusCm && M3.RadiusCm < M5.RadiusCm);
+	TestTrue(TEXT("PullPower scales Lv1 < Lv3 < Lv5"), M1.PullPower < M3.PullPower && M3.PullPower < M5.PullPower);
+	TestTrue(TEXT("ConsumptionSpeed scales Lv1 < Lv3 < Lv5"), M1.ConsumptionSpeedMult < M3.ConsumptionSpeedMult && M3.ConsumptionSpeedMult < M5.ConsumptionSpeedMult);
+	TestTrue(TEXT("Duration scales Lv1 < Lv3 < Lv5"), M1.DurationSec < M3.DurationSec && M3.DurationSec < M5.DurationSec);
+	TestTrue(TEXT("EventHorizonPower scales Lv1 < Lv3 < Lv5"), M1.EventHorizonPower < M3.EventHorizonPower && M3.EventHorizonPower < M5.EventHorizonPower);
+
+	// 3) Verify Boss progression example:
+	//    Lv1 -> Resisting & cannot be consumed; Lv3 -> Bracing/LosingGround; Lv5 -> Overwhelmed & CAN be consumed!
+	const FEdenGravityResistanceProfile BossProf = FEdenGravityResistanceProfile::MakeForTier(EEdenGravityResistanceTier::ExtremelyHigh);
+	const FEdenGravityResistanceProfile WeakProf = FEdenGravityResistanceProfile::MakeForTier(EEdenGravityResistanceTier::Low);
+
+	const FEdenGravityPullOutcome BossLv1 = FEnzzoMagicRules::EvaluateGravitationalPull(M1, BossProf, 0.9f, 0.0f);
+	const FEdenGravityPullOutcome BossLv3 = FEnzzoMagicRules::EvaluateGravitationalPull(M3, BossProf, 0.9f, 1.5f);
+	const FEdenGravityPullOutcome BossLv5 = FEnzzoMagicRules::EvaluateGravitationalPull(M5, BossProf, 0.95f, 3.0f);
+	const FEdenGravityPullOutcome WeakLv1 = FEnzzoMagicRules::EvaluateGravitationalPull(M1, WeakProf, 0.9f, 0.0f);
+
+	TestEqual(TEXT("Boss at Lv1 is Resisting (can still advance)"), (int32)BossLv1.StruggleState, (int32)EEdenGravityStruggleState::Resisting);
+	TestFalse(TEXT("Boss at Lv1 cannot be consumed immediately"), BossLv1.bCanConsumeAtHorizon);
+	TestTrue(TEXT("Boss at Lv3 struggles harder than Lv1"), BossLv3.StruggleIntensity > BossLv1.StruggleIntensity && BossLv3.MovementSpeedScale < BossLv1.MovementSpeedScale);
+	TestEqual(TEXT("Boss at Lv5 is Overwhelmed"), (int32)BossLv5.StruggleState, (int32)EEdenGravityStruggleState::Overwhelmed);
+	TestTrue(TEXT("Boss at Lv5 CAN be consumed at event horizon"), BossLv5.bCanConsumeAtHorizon);
+
+	TestEqual(TEXT("Weak enemy at Lv1 is immediately Overwhelmed"), (int32)WeakLv1.StruggleState, (int32)EEdenGravityStruggleState::Overwhelmed);
+	TestTrue(TEXT("Weak enemy at Lv1 can be consumed"), WeakLv1.bCanConsumeAtHorizon);
+
+	// 4) Verify movable Singularity smooth repositioning in a test world
+	UWorld* TestWorld = UWorld::CreateWorld(EWorldType::Game, false, TEXT("EdenSingularityTestWorld"));
+	if (TestNotNull(TEXT("Created Singularity test world"), TestWorld))
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AEnzzoGravityField* Field = TestWorld->SpawnActor<AEnzzoGravityField>(FVector(0.f, 0.f, 200.f), FRotator::ZeroRotator, Params);
+		if (TestNotNull(TEXT("Spawned AEnzzoGravityField"), Field))
+		{
+			Field->ConfigureSingularityWithMetrics(M3, nullptr);
+			Field->SetDesiredLocation(FVector(600.f, 0.f, 200.f));
+			Field->Tick(0.25f);
+			TestTrue(TEXT("Movable Singularity smoothly moved toward aimed location"), Field->GetActorLocation().X > 100.0f);
+			Field->Destroy();
+		}
+		TestWorld->DestroyWorld(false);
+	}
+
 	return true;
 }
 

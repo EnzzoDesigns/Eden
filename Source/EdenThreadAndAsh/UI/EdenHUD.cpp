@@ -987,6 +987,17 @@ void AEdenHUD::EdenSpawnDungeon()
 	}
 }
 
+void AEdenHUD::EdenSingularityLevel(int32 Level)
+{
+	APawn* P = PlayerOwner ? PlayerOwner->GetPawn() : nullptr;
+	if (!P) { return; }
+	if (UEnzzoMagicComponent* M = P->FindComponentByClass<UEnzzoMagicComponent>())
+	{
+		M->SetSingularityAllUpgradeLevels(Level);
+		UE_LOG(LogTemp, Log, TEXT("EdenSingularityLevel: set all 5 Singularity upgrades to Level %d"), FMath::Clamp(Level, 1, 5));
+	}
+}
+
 void AEdenHUD::DrawHUD()
 {
 	Super::DrawHUD();

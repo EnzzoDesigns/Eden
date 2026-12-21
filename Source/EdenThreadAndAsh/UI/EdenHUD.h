@@ -120,6 +120,7 @@ public:
 	UFUNCTION(Exec) void EdenSpawnCamp();
 	UFUNCTION(Exec) void EdenSpawnCave();
 	UFUNCTION(Exec) void EdenSpawnDungeon();
+	UFUNCTION(Exec) void EdenSingularityLevel(int32 Level);
 
 protected:
 	virtual void BeginPlay() override;

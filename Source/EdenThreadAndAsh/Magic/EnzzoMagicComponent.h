@@ -222,6 +222,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Balance", meta = (ClampMin = "0"))
 	float SingularityStaminaCost = 25.0f;
 
+	/** Five data-driven Singularity upgrade attributes (Strength, Radius, Consumption Speed, Duration, Event Horizon). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Singularity")
+	FEdenSingularityUpgradeState SingularityUpgrades;
+
+	/** Configurable aim-assist cone (degrees) for Singularity enemy targeting. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Singularity", meta = (ClampMin = "4.0", ClampMax = "45.0"))
+	float SingularityAimAssistHalfAngleDeg = 22.0f;
+
+	UFUNCTION(BlueprintCallable, Category = "MagicLab|Singularity")
+	void SetSingularityAllUpgradeLevels(int32 Level) { SingularityUpgrades.SetAllLevels(Level); }
+
+	/** 3-tier priority targeting: 1) Enemy under crosshair, 2) Enemy in aim-assist cone (LOS), 3) World point under crosshair. */
+	FVector ResolveSingularityAimPoint(TWeakObjectPtr<AActor>* OutLockedEnemy = nullptr) const;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "MagicLab|Balance", meta = (ClampMin = "0"))
 	float WindStaminaCost = 10.0f;
 

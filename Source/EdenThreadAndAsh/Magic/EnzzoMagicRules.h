@@ -48,6 +48,113 @@ struct EDENTHREADANDASH_API FEnzzoBlastParams
 	FORCEINLINE float SizeCm() const { return SizeM * 100.0f; }
 };
 
+UENUM(BlueprintType)
+enum class EEdenGravityResistanceTier : uint8
+{
+	VeryLow       UMETA(DisplayName = "Very Low (Small Creature)"),
+	Low           UMETA(DisplayName = "Low (Weak Enemy)"),
+	Medium        UMETA(DisplayName = "Medium (Standard Enemy)"),
+	High          UMETA(DisplayName = "High (Elite Enemy)"),
+	VeryHigh      UMETA(DisplayName = "Very High (Mini-Boss)"),
+	ExtremelyHigh UMETA(DisplayName = "Extremely High (Boss)")
+};
+
+UENUM(BlueprintType)
+enum class EEdenGravityStruggleState : uint8
+{
+	None,
+	Resisting,
+	Bracing,
+	LosingGround,
+	Overwhelmed
+};
+
+/** Data-driven gravitational resistance profile combining mass, strength, tier, supernatural resistance & boss status. */
+USTRUCT(BlueprintType)
+struct EDENTHREADANDASH_API FEdenGravityResistanceProfile
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Singularity")
+	EEdenGravityResistanceTier Tier = EEdenGravityResistanceTier::Medium;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Singularity", meta = (ClampMin = "0.1"))
+	float PhysicalMass = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Singularity", meta = (ClampMin = "0.1"))
+	float CharacterStrength = 1.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Singularity", meta = (ClampMin = "0.0"))
+	float SupernaturalResistance = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Singularity", meta = (ClampMin = "0.0"))
+	float DefensiveAbilityBonus = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Singularity")
+	bool bIsBoss = false;
+
+	static FEdenGravityResistanceProfile MakeForTier(EEdenGravityResistanceTier InTier);
+	float ComputeTotalResistance() const;
+};
+
+/** Five data-driven upgrade attributes for Singularity progression (Levels 1..5). */
+USTRUCT(BlueprintType)
+struct EDENTHREADANDASH_API FEdenSingularityUpgradeState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Singularity|Upgrades", meta = (ClampMin = "1", ClampMax = "5"))
+	int32 GravitationalStrengthLevel = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Singularity|Upgrades", meta = (ClampMin = "1", ClampMax = "5"))
+	int32 GravitationalRadiusLevel = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Singularity|Upgrades", meta = (ClampMin = "1", ClampMax = "5"))
+	int32 ConsumptionSpeedLevel = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Singularity|Upgrades", meta = (ClampMin = "1", ClampMax = "5"))
+	int32 GravityDurationLevel = 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Magic|Singularity|Upgrades", meta = (ClampMin = "1", ClampMax = "5"))
+	int32 EventHorizonStrengthLevel = 1;
+
+	void SetAllLevels(int32 Level)
+	{
+		const int32 L = FMath::Clamp(Level, 1, 5);
+		GravitationalStrengthLevel = L;
+		GravitationalRadiusLevel = L;
+		ConsumptionSpeedLevel = L;
+		GravityDurationLevel = L;
+		EventHorizonStrengthLevel = L;
+	}
+};
+
+USTRUCT(BlueprintType)
+struct EDENTHREADANDASH_API FEdenSingularityMetrics
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly) float PullPower = 1.0f;
+	UPROPERTY(BlueprintReadOnly) float RadiusCm = 1250.0f;
+	UPROPERTY(BlueprintReadOnly) float ConsumptionSpeedMult = 1.0f;
+	UPROPERTY(BlueprintReadOnly) float DurationSec = 7.0f;
+	UPROPERTY(BlueprintReadOnly) float EventHorizonPower = 1.0f;
+	UPROPERTY(BlueprintReadOnly) float VisualScaleMult = 1.0f;
+};
+
+USTRUCT(BlueprintType)
+struct EDENTHREADANDASH_API FEdenGravityPullOutcome
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly) EEdenGravityStruggleState StruggleState = EEdenGravityStruggleState::None;
+	UPROPERTY(BlueprintReadOnly) float OverpowerRatio = 0.0f;
+	UPROPERTY(BlueprintReadOnly) float MovementSpeedScale = 1.0f;
+	UPROPERTY(BlueprintReadOnly) float PullVelocityCmPerSec = 0.0f;
+	UPROPERTY(BlueprintReadOnly) float StruggleIntensity = 0.0f;
+	UPROPERTY(BlueprintReadOnly) bool bCanConsumeAtHorizon = false;
+};
+
 USTRUCT(BlueprintType)
 struct EDENTHREADANDASH_API FEnzzoDamageResult
 {
@@ -190,4 +297,14 @@ struct EDENTHREADANDASH_API FEnzzoMagicRules
 
 	/** Fraction of a cooldown still to wait, 0 when ready, 1 at full cooldown. */
 	static float CooldownFraction(float RemainingSeconds, float TotalSeconds);
+
+	/** Computes live Singularity radius, pull power, consumption speed, duration & horizon strength from 5 upgrades. */
+	static FEdenSingularityMetrics ComputeSingularityMetrics(const FEdenSingularityUpgradeState& Upgrades);
+
+	/** Evaluates how strongly a Singularity affects a character with a given ResistanceProfile & distance Falloff. */
+	static FEdenGravityPullOutcome EvaluateGravitationalPull(
+		const FEdenSingularityMetrics& Metrics,
+		const FEdenGravityResistanceProfile& Resistance,
+		float Falloff,
+		float SustainedExposureSec = 0.0f);
 };
