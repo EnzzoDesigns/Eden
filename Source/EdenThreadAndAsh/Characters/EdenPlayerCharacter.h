@@ -17,7 +17,16 @@ class UMaterialParameterCollection;
 class UDecalComponent;
 class UEnzzoMagicComponent;
 class UEdenDeerCombatComponent;
+class UEdenTargetingComponent;
 class ACameraActor;
+
+UENUM(BlueprintType)
+enum class EEdenBlitzMode : uint8
+{
+	None,
+	FreeTraversal,
+	CombatHostile
+};
 
 UENUM(BlueprintType)
 enum class EEdenBlitzState : uint8
@@ -35,6 +44,9 @@ struct FEdenZigZagBlitzHudState
 
 	UPROPERTY(BlueprintReadOnly)
 	EEdenBlitzState State = EEdenBlitzState::Idle;
+
+	UPROPERTY(BlueprintReadOnly)
+	EEdenBlitzMode Mode = EEdenBlitzMode::None;
 
 	UPROPERTY(BlueprintReadOnly)
 	float ChargeProgress = 0.0f;
@@ -107,6 +119,10 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Deer")
 	TObjectPtr<UEdenDeerCombatComponent> DeerCombatComponent;
 
+	/** Reusable camera-based Universal Targeting component (Detected -> Selected -> Locked). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat|Targeting")
+	TObjectPtr<UEdenTargetingComponent> TargetingComponent;
+
 	/** Magic is reserved for the Owl Mage hero (false on Deer Archer, true on AEdenOwlMageCharacter). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Magic")
 	bool bCanUseMagic = false;
@@ -177,6 +193,12 @@ public:
 
 	/** Forces an immediate target scan & waypoint build for automated testing / live lock-on. */
 	void FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObjectPtr<AActor>& OutTargetActor, float& OutDistCm) const;
+
+	/** Runs one camera-based Universal Targeting query via TargetingComponent. */
+	void QueryUniversalTarget(FVector& OutAimOrigin, FVector& OutAimDir) const;
+
+	UFUNCTION(BlueprintPure, Category = "Combat|Dodge")
+	EEdenBlitzMode GetActiveBlitzMode() const { return ActiveBlitzMode; }
 
 	UFUNCTION(BlueprintPure, Category = "Combat|Dodge")
 	FEdenZigZagBlitzHudState GetZigZagBlitzHudState() const;
@@ -302,10 +324,11 @@ protected:
 	double FaceXPressTime = 0.0;
 	double FaceYPressTime = 0.0;
 
-	// Zenitsu-style Hold-B Slow-Motion Zig-Zag Blitz state
+	// Zenitsu-style Hold-B Slow-Motion Zig-Zag Blitz state (Dual-Mode: CombatHostile & FreeTraversal)
 	int32 BlitzComboCount = 0;
 	double LastBlitzTime = -10.0;
 	EEdenBlitzState BlitzState = EEdenBlitzState::Idle;
+	EEdenBlitzMode ActiveBlitzMode = EEdenBlitzMode::None;
 	bool bHoldingBlitzButton = false;
 	float BlitzHoldElapsed = 0.0f;
 	float BlitzChargeElapsed = 0.0f;
@@ -352,6 +375,7 @@ protected:
 	void BeginZigZagSlowMo();
 	void BeginZigZagExecution();
 	void ExecuteZigZagFinisherStrike();
+	void CompleteFreeBlitzArrival();
 
 	void SpawnArrow(float DamageMultiplier, float SpeedMultiplier, float SpreadAngleDeg = 0.0f);
 	void UpdateSnowAndTrail(float DeltaTime);

@@ -1,4 +1,5 @@
 #include "Characters/EdenPlayerCharacter.h"
+#include "Characters/EdenTargetingComponent.h"
 #include "Magic/EnzzoMagicComponent.h"
 #include "Magic/EdenMagicVfxActor.h"
 #include "Weapons/EdenDeerCombatComponent.h"
@@ -68,6 +69,7 @@ AEdenPlayerCharacter::AEdenPlayerCharacter()
 	ArrowProjectileClass = AEdenArrowProjectile::StaticClass();
 	MagicComponent = CreateDefaultSubobject<UEnzzoMagicComponent>(TEXT("EnzzoMagic"));
 	DeerCombatComponent = CreateDefaultSubobject<UEdenDeerCombatComponent>(TEXT("DeerCombat"));
+	TargetingComponent = CreateDefaultSubobject<UEdenTargetingComponent>(TEXT("TargetingComponent"));
 
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SnowDecalFinder(TEXT("/Game/Maps/Eden_World_v1_3_Assets/FrostPeaks/M_SnowTrailDecal.M_SnowTrailDecal"));
 	if (SnowDecalFinder.Succeeded())
@@ -345,6 +347,7 @@ FEdenZigZagBlitzHudState AEdenPlayerCharacter::GetZigZagBlitzHudState() const
 {
 	FEdenZigZagBlitzHudState Out;
 	Out.State = BlitzState;
+	Out.Mode = ActiveBlitzMode;
 	Out.ChargeProgress = FMath::Clamp(BlitzChargeElapsed / 0.50f, 0.0f, 1.0f);
 	Out.RequiredSteps = ZigZagRequiredSteps;
 	Out.CompletedSteps = ZigZagCompletedSteps;
@@ -352,9 +355,19 @@ FEdenZigZagBlitzHudState AEdenPlayerCharacter::GetZigZagBlitzHudState() const
 	Out.SlowMoTimeRemaining = SlowMoRealTimeRemaining;
 	Out.SlowMoTimeMax = FMath::Max(0.1f, SlowMoRealTimeMax);
 	Out.TargetDistanceCm = ZigZagTargetDistanceCm;
-	Out.bHasEnemyTarget = ZigZagTargetActor.IsValid();
+	Out.bHasEnemyTarget = (ActiveBlitzMode == EEdenBlitzMode::CombatHostile) && ZigZagTargetActor.IsValid();
 	Out.TargetWorldLocation = ZigZagTargetActor.IsValid() ? ZigZagTargetActor->GetActorLocation() : ZigZagTargetLocation;
-	Out.TargetDisplayName = ZigZagTargetActor.IsValid() ? ZigZagTargetActor->GetClass()->GetName() : TEXT("NONE");
+	if (TargetingComponent)
+	{
+		const FEdenTargetInfo& Info = TargetingComponent->HasLockedTarget()
+			? TargetingComponent->GetLockedTarget()
+			: TargetingComponent->GetSelectedTarget();
+		Out.TargetDisplayName = Info.DisplayName;
+		if (!Out.bHasEnemyTarget && Info.IsValid())
+		{
+			Out.TargetWorldLocation = Info.SafeDestination;
+		}
+	}
 	Out.bIsMovingStep = bZigZagStepMoving || (BlitzState == EEdenBlitzState::Executing);
 	Out.LowStaminaBannerRemaining = LowStaminaBannerRemaining;
 	return Out;
@@ -490,6 +503,8 @@ void AEdenPlayerCharacter::CancelZigZagBlitz()
 		}
 	}
 	BlitzState = EEdenBlitzState::Idle;
+	ActiveBlitzMode = EEdenBlitzMode::None;
+	if (TargetingComponent) { TargetingComponent->UnlockTarget(); }
 	bIsDodging = false;
 	bZigZagStepMoving = false;
 	bPaidZigZagStamina = false;
@@ -504,87 +519,19 @@ void AEdenPlayerCharacter::CancelZigZagBlitz()
 	ZigZagTargetActor.Reset();
 }
 
-static bool IsEnemyActorDead(const AActor* Candidate)
+void AEdenPlayerCharacter::QueryUniversalTarget(FVector& OutAimOrigin, FVector& OutAimDir) const
 {
-	if (!Candidate) { return true; }
-	if (const AEdenBossCharacter* Boss = Cast<AEdenBossCharacter>(Candidate))
+	OutAimOrigin = GetActorLocation() + FVector(0.f, 0.f, 70.f);
+	OutAimDir = GetActorForwardVector();
+	if (FollowCamera)
 	{
-		return Boss->CurrentHealth <= 0.0f;
+		OutAimOrigin = FollowCamera->GetComponentLocation();
+		OutAimDir = FollowCamera->GetForwardVector().GetSafeNormal();
 	}
-	for (const TCHAR* DeadPropName : { TEXT("IsDead"), TEXT("bIsDead") })
+	else if (Controller)
 	{
-		if (const FBoolProperty* BoolProp = CastField<FBoolProperty>(Candidate->GetClass()->FindPropertyByName(DeadPropName)))
-		{
-			if (BoolProp->GetPropertyValue_InContainer(Candidate))
-			{
-				return true;
-			}
-		}
+		OutAimDir = Controller->GetControlRotation().Vector().GetSafeNormal();
 	}
-	for (const TCHAR* HpPropName : { TEXT("CurrentHealth"), TEXT("Health") })
-	{
-		if (const FProperty* Prop = Candidate->GetClass()->FindPropertyByName(HpPropName))
-		{
-			if (const FDoubleProperty* Dbl = CastField<FDoubleProperty>(Prop))
-			{
-				if (Dbl->GetPropertyValue_InContainer(Candidate) <= 0.0) { return true; }
-			}
-			else if (const FFloatProperty* Flt = CastField<FFloatProperty>(Prop))
-			{
-				if (Flt->GetPropertyValue_InContainer(Candidate) <= 0.0f) { return true; }
-			}
-		}
-	}
-	return false;
-}
-
-static int32 ClassifyBlitzTargetTier(const AActor* Candidate, const AActor* Self)
-{
-	if (!Candidate || Candidate == Self || Candidate->IsActorBeingDestroyed()) { return 0; }
-	// NEVER lock onto hidden actors, attached weapons/accessories, player heroes, or controllers/cameras
-	if (Candidate->IsHidden() || Candidate->GetOwner() == Self || Candidate->IsAttachedTo(Self)) { return 0; }
-	if (Candidate->IsA(AEdenPlayerCharacter::StaticClass())) { return 0; }
-
-	const FString ClsName = Candidate->GetClass()->GetName();
-	if (ClsName.Contains(TEXT("Camera")) || ClsName.Contains(TEXT("Controller")) || ClsName.Contains(TEXT("HUD")) ||
-		ClsName.Contains(TEXT("TargetPoint")) || ClsName.Contains(TEXT("Weapon")) || ClsName.Contains(TEXT("Arrow")) ||
-		ClsName.Contains(TEXT("Vfx")) || ClsName.Contains(TEXT("Lightning")) || ClsName.Contains(TEXT("Decal")))
-	{
-		return 0;
-	}
-
-	// Tier 3 (Highest priority): Live Real Enemies & Bosses ONLY (skips dead BP_EdenEnemy & dead Bosses!)
-	if (IsEnemyActorDead(Candidate))
-	{
-		return 0;
-	}
-	if (!ClsName.Contains(TEXT("NPC")))
-	{
-		if (ClsName.Contains(TEXT("Enemy")) || ClsName.Contains(TEXT("Boss")) ||
-			ClsName.Contains(TEXT("Monster")) || ClsName.Contains(TEXT("Mob")))
-		{
-			return 3;
-		}
-		if (Candidate->IsA(ACharacter::StaticClass()) || Candidate->IsA(APawn::StaticClass()))
-		{
-			return 3;
-		}
-	}
-
-	// Tier 2: Magic Prop target dummies ONLY when directly aimed at
-	if (ClsName.Contains(TEXT("EnzzoMagicProp")))
-	{
-		return 2;
-	}
-
-	// Tier 1: Standing NPCs ONLY when directly under the center crosshair (so player can test near town if desired,
-	// without ever accidentally pulling toward a bystander when aiming at an enemy!)
-	if (ClsName.Contains(TEXT("NPC")))
-	{
-		return 1;
-	}
-
-	return 0;
 }
 
 int32 AEdenPlayerCharacter::ComputeBlitzStepCount(float DistCm)
@@ -604,78 +551,31 @@ int32 AEdenPlayerCharacter::ComputeBlitzStepCount(float DistCm)
 void AEdenPlayerCharacter::FindZigZagBlitzTarget(FVector& OutTargetPos, TWeakObjectPtr<AActor>& OutTargetActor, float& OutDistCm) const
 {
 	OutTargetActor.Reset();
-	const FVector MyLoc = GetActorLocation();
+	FVector AimOrigin, AimDir;
+	QueryUniversalTarget(AimOrigin, AimDir);
 
-	FVector AimOrigin = MyLoc + FVector(0.f, 0.f, 70.f);
-	FVector AimDir = GetActorForwardVector();
-	if (FollowCamera)
+	if (TargetingComponent)
 	{
-		AimOrigin = FollowCamera->GetComponentLocation();
-		AimDir = FollowCamera->GetForwardVector().GetSafeNormal();
-	}
-	else if (Controller)
-	{
-		AimDir = Controller->GetControlRotation().Vector().GetSafeNormal();
-	}
-	FVector AimDirFlat = AimDir;
-	AimDirFlat.Z = 0.0f;
-	if (!AimDirFlat.Normalize()) { AimDirFlat = GetActorForwardVector().GetSafeNormal2D(); }
-
-	AActor* BestEnemy = nullptr;
-	int32 BestTier = 0;
-	float BestScore = -1e9f;
-	float BestDist = 0.0f;
-
-	if (UWorld* W = GetWorld())
-	{
-		for (TActorIterator<AActor> It(W); It; ++It)
+		const FEdenTargetInfo Selected = TargetingComponent->UpdateTargeting(AimOrigin, AimDir);
+		if (Selected.IsHostileEnemy())
 		{
-			AActor* A = *It;
-			const int32 Tier = ClassifyBlitzTargetTier(A, this);
-			if (Tier <= 0) { continue; }
-
-			const FVector TLoc = A->GetActorLocation();
-			const float Dist2D = FVector::Dist2D(MyLoc, TLoc);
-			const float MaxRange = (Tier >= 3) ? 8500.0f : 4000.0f;
-			if (Dist2D < 50.0f || Dist2D > MaxRange) { continue; }
-
-			FVector FromPlayer2D = TLoc - MyLoc;
-			FromPlayer2D.Z = 0.0f;
-			const float PlayerDot = FromPlayer2D.IsNearlyZero() ? 1.0f : FVector::DotProduct(FromPlayer2D.GetSafeNormal(), AimDirFlat);
-			if (PlayerDot < 0.25f) { continue; } // Must be clearly in front of the player
-
-			const FVector FromCam3D = (TLoc + FVector(0.f, 0.f, 55.f)) - AimOrigin;
-			const float CamDot = FromCam3D.IsNearlyZero() ? 1.0f : FVector::DotProduct(FromCam3D.GetSafeNormal(), AimDir);
-
-			// Strict crosshair focus for Tier 1/2 (NPC/Prop) so nearby bystanders/crates NEVER hijack an enemy lock!
-			// Generous forward cone for Tier 3 (Real Enemies/Bosses) so aiming near them always locks on!
-			const float BestDot = FMath::Max(PlayerDot, CamDot);
-			const float MinRequiredDot = (Tier >= 3) ? 0.72f : 0.94f;
-			if (BestDot < MinRequiredDot) { continue; }
-
-			// Score primarily by crosshair accuracy so you lock onto the EXACT enemy you are aiming at
-			const float Score = CamDot * 2000.0f + PlayerDot * 600.0f - Dist2D * 0.02f;
-			if (Tier > BestTier || (Tier == BestTier && Score > BestScore))
-			{
-				BestTier = Tier;
-				BestScore = Score;
-				BestEnemy = A;
-				BestDist = Dist2D;
-			}
+			OutTargetActor = Selected.Actor;
+			OutTargetPos = Selected.TargetLocation;
+			OutDistCm = Selected.DistanceCm;
+			return;
+		}
+		if (Selected.IsValid())
+		{
+			// Free Blitz: actual world geometry / terrain / object safe destination (NEVER a fake enemy!)
+			OutTargetActor.Reset();
+			OutTargetPos = Selected.SafeDestination;
+			OutDistCm = Selected.DistanceCm;
+			return;
 		}
 	}
 
-	if (BestEnemy)
-	{
-		OutTargetActor = BestEnemy;
-		OutTargetPos = BestEnemy->GetActorLocation();
-		OutDistCm = BestDist;
-		return;
-	}
-
-	// Open-field fallback when no enemy/target is in front of you
-	OutDistCm = 1400.0f;
-	OutTargetPos = MyLoc + AimDirFlat * OutDistCm;
+	OutTargetPos = GetActorLocation() + GetActorForwardVector().GetSafeNormal2D() * 900.0f;
+	OutDistCm = 900.0f;
 }
 
 void AEdenPlayerCharacter::BuildZigZagWaypoints()
@@ -687,16 +587,27 @@ void AEdenPlayerCharacter::BuildZigZagWaypoints()
 	}
 
 	const FVector StartLoc = GetActorLocation();
-	FVector ToTarget = ZigZagTargetLocation - StartLoc;
-	ToTarget.Z = 0.0f;
-	const float Dist2D = ToTarget.Size();
-	const FVector FwdDir = Dist2D > 10.0f ? (ToTarget / Dist2D) : GetActorForwardVector().GetSafeNormal2D();
-	const FVector RightDir = FVector::CrossProduct(FVector::UpVector, FwdDir).GetSafeNormal();
+	FVector Destination = ZigZagTargetLocation;
+	if (ActiveBlitzMode == EEdenBlitzMode::CombatHostile && ZigZagTargetActor.IsValid())
+	{
+		const FVector TLoc = ZigZagTargetActor->GetActorLocation();
+		FVector ToT = TLoc - StartLoc;
+		ToT.Z = 0.0f;
+		const float Dist2D = ToT.Size();
+		const FVector Fwd = Dist2D > 10.0f ? (ToT / Dist2D) : GetActorForwardVector().GetSafeNormal2D();
+		Destination = StartLoc + Fwd * FMath::Max(0.0f, Dist2D - 95.0f);
+	}
+	else if (TargetingComponent && TargetingComponent->HasLockedTarget())
+	{
+		Destination = TargetingComponent->GetLockedTarget().SafeDestination;
+	}
 
-	// Never overshoot when close, and always span the full distance right up to 95 cm in front of distant enemies!
-	const float TravelDist = FMath::Max(0.0f, Dist2D - 95.0f);
+	FVector ToDest = Destination - StartLoc;
+	ToDest.Z = 0.0f;
+	const float TravelDist = ToDest.Size();
+	const FVector FwdDir = TravelDist > 10.0f ? (ToDest / TravelDist) : GetActorForwardVector().GetSafeNormal2D();
+	const FVector RightDir = FVector::CrossProduct(FVector::UpVector, FwdDir).GetSafeNormal();
 	const FVector EndLoc = StartLoc + FwdDir * TravelDist;
-	// Scale lateral zig-zag smoothly with distance so close-range blitzes stay tight and never overshoot!
 	const float LateralWidth = FMath::Clamp(TravelDist * 0.14f, 45.0f, 195.0f);
 
 	ZigZagWaypoints.Reset();
@@ -735,9 +646,18 @@ void AEdenPlayerCharacter::BeginZigZagSlowMo()
 	UWorld* W = GetWorld();
 	if (!W) { CancelZigZagBlitz(); return; }
 
-	// Re-lock aimed target right as slow-mo engages
+	// Commit Universal Target lock (CombatHostile when hostile enemy selected, FreeTraversal otherwise!)
 	FindZigZagBlitzTarget(ZigZagTargetLocation, ZigZagTargetActor, ZigZagTargetDistanceCm);
+	if (TargetingComponent)
+	{
+		TargetingComponent->LockSelectedTarget();
+	}
+	ActiveBlitzMode = ZigZagTargetActor.IsValid() ? EEdenBlitzMode::CombatHostile : EEdenBlitzMode::FreeTraversal;
 	ZigZagRequiredSteps = ComputeBlitzStepCount(ZigZagTargetDistanceCm);
+	if (ActiveBlitzMode == EEdenBlitzMode::FreeTraversal)
+	{
+		ZigZagRequiredSteps = FMath::Clamp(ZigZagRequiredSteps, 2, 8);
+	}
 	ZigZagCompletedSteps = 0;
 	ZigZagLastInputSide = 0;
 	bZigZagStepMoving = false;
@@ -782,55 +702,58 @@ void AEdenPlayerCharacter::BeginZigZagSlowMo()
 	{
 		AEdenLightningStreakActor::SpawnBodyAuraArc(W, this, 0.28f);
 	}
-	// Spawn a FIXED, motionless elevated camera actor that smoothly eases from the low crouch view
-	// to an elevated dual-subject vantage framing BOTH player and enemy — then stays 100% STILL until Blitz ends!
-	if (APlayerController* PC = Cast<APlayerController>(Controller))
+	// COMBAT BLITZ ONLY: spawn the motionless elevated dual-subject camera framing BOTH player & enemy!
+	// FREE BLITZ: keep the player's normal smooth follow camera (do NOT force combat camera framing!).
+	if (ActiveBlitzMode == EEdenBlitzMode::CombatHostile)
 	{
-		if (BlitzFixedCamera)
+		if (APlayerController* PC = Cast<APlayerController>(Controller))
 		{
-			BlitzFixedCamera->Destroy();
-			BlitzFixedCamera = nullptr;
-		}
-		const FVector StartCamLoc = FollowCamera ? FollowCamera->GetComponentLocation() : (GetActorLocation() - GetActorForwardVector() * 350.f + FVector(0.f, 0.f, 60.f));
-		const FRotator StartCamRot = FollowCamera ? FollowCamera->GetComponentRotation() : PC->GetControlRotation();
-
-		FActorSpawnParameters CamParams;
-		CamParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		BlitzFixedCamera = W->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), StartCamLoc, StartCamRot, CamParams);
-		if (BlitzFixedCamera)
-		{
-			const FVector MyLoc = GetActorLocation();
-			const FVector TargetLoc = ZigZagTargetActor.IsValid() ? ZigZagTargetActor->GetActorLocation() : ZigZagTargetLocation;
-			FVector Axis = TargetLoc - MyLoc;
-			Axis.Z = 0.0f;
-			const float Dist2D = Axis.Size();
-			const FVector AxisDir = Dist2D > 10.0f ? (Axis / Dist2D) : GetActorForwardVector().GetSafeNormal2D();
-
-			const float BackDist = FMath::Clamp(460.0f + Dist2D * 0.16f, 460.0f, 820.0f);
-			const float HeightUp = FMath::Clamp(210.0f + Dist2D * 0.075f, 210.0f, 380.0f);
-			BlitzCamStartLoc = StartCamLoc;
-			BlitzCamStartRot = StartCamRot;
-			BlitzCamTargetLoc = MyLoc - AxisDir * BackDist + FVector(0.f, 0.f, HeightUp);
-			const FVector MidFocus = FMath::Lerp(MyLoc + FVector(0.f, 0.f, 55.f), TargetLoc + FVector(0.f, 0.f, 75.f), 0.50f);
-			BlitzCamTargetRot = (MidFocus - BlitzCamTargetLoc).Rotation();
-			BlitzCamTargetRot.Pitch = FMath::Clamp(BlitzCamTargetRot.Pitch, -22.0f, -10.0f);
-			BlitzCamTargetRot.Roll = 0.0f;
-			BlitzCamBlendAlpha = 0.0f;
-
-			if (UCameraComponent* FixCamComp = BlitzFixedCamera->GetCameraComponent())
+			if (BlitzFixedCamera)
 			{
-				FixCamComp->SetFieldOfView(84.0f);
-				FixCamComp->PostProcessBlendWeight = 0.85f;
-				FixCamComp->PostProcessSettings.bOverride_MotionBlurAmount = true;
-				FixCamComp->PostProcessSettings.MotionBlurAmount = 1.0f;
-				FixCamComp->PostProcessSettings.bOverride_MotionBlurMax = true;
-				FixCamComp->PostProcessSettings.MotionBlurMax = 14.0f;
-				FixCamComp->PostProcessSettings.bOverride_SceneFringeIntensity = true;
-				FixCamComp->PostProcessSettings.SceneFringeIntensity = 2.6f;
-				FixCamComp->PostProcessSettings.bOverride_VignetteIntensity = true;
-				FixCamComp->PostProcessSettings.VignetteIntensity = 0.60f;
+				BlitzFixedCamera->Destroy();
+				BlitzFixedCamera = nullptr;
 			}
-			PC->SetViewTarget(BlitzFixedCamera);
+			const FVector StartCamLoc = FollowCamera ? FollowCamera->GetComponentLocation() : (GetActorLocation() - GetActorForwardVector() * 350.f + FVector(0.f, 0.f, 60.f));
+			const FRotator StartCamRot = FollowCamera ? FollowCamera->GetComponentRotation() : PC->GetControlRotation();
+
+			FActorSpawnParameters CamParams;
+			CamParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			BlitzFixedCamera = W->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), StartCamLoc, StartCamRot, CamParams);
+			if (BlitzFixedCamera)
+			{
+				const FVector MyLoc = GetActorLocation();
+				const FVector TargetLoc = ZigZagTargetActor.IsValid() ? ZigZagTargetActor->GetActorLocation() : ZigZagTargetLocation;
+				FVector Axis = TargetLoc - MyLoc;
+				Axis.Z = 0.0f;
+				const float Dist2D = Axis.Size();
+				const FVector AxisDir = Dist2D > 10.0f ? (Axis / Dist2D) : GetActorForwardVector().GetSafeNormal2D();
+
+				const float BackDist = FMath::Clamp(460.0f + Dist2D * 0.16f, 460.0f, 820.0f);
+				const float HeightUp = FMath::Clamp(210.0f + Dist2D * 0.075f, 210.0f, 380.0f);
+				BlitzCamStartLoc = StartCamLoc;
+				BlitzCamStartRot = StartCamRot;
+				BlitzCamTargetLoc = MyLoc - AxisDir * BackDist + FVector(0.f, 0.f, HeightUp);
+				const FVector MidFocus = FMath::Lerp(MyLoc + FVector(0.f, 0.f, 55.f), TargetLoc + FVector(0.f, 0.f, 75.f), 0.50f);
+				BlitzCamTargetRot = (MidFocus - BlitzCamTargetLoc).Rotation();
+				BlitzCamTargetRot.Pitch = FMath::Clamp(BlitzCamTargetRot.Pitch, -22.0f, -10.0f);
+				BlitzCamTargetRot.Roll = 0.0f;
+				BlitzCamBlendAlpha = 0.0f;
+
+				if (UCameraComponent* FixCamComp = BlitzFixedCamera->GetCameraComponent())
+				{
+					FixCamComp->SetFieldOfView(84.0f);
+					FixCamComp->PostProcessBlendWeight = 0.85f;
+					FixCamComp->PostProcessSettings.bOverride_MotionBlurAmount = true;
+					FixCamComp->PostProcessSettings.MotionBlurAmount = 1.0f;
+					FixCamComp->PostProcessSettings.bOverride_MotionBlurMax = true;
+					FixCamComp->PostProcessSettings.MotionBlurMax = 14.0f;
+					FixCamComp->PostProcessSettings.bOverride_SceneFringeIntensity = true;
+					FixCamComp->PostProcessSettings.SceneFringeIntensity = 2.6f;
+					FixCamComp->PostProcessSettings.bOverride_VignetteIntensity = true;
+					FixCamComp->PostProcessSettings.VignetteIntensity = 0.60f;
+				}
+				PC->SetViewTarget(BlitzFixedCamera);
+			}
 		}
 	}
 
@@ -1031,6 +954,58 @@ void AEdenPlayerCharacter::ExecuteZigZagFinisherStrike()
 		Move->MaxWalkSpeed = 500.0f;
 	}
 	BlitzState = EEdenBlitzState::Idle;
+	ActiveBlitzMode = EEdenBlitzMode::None;
+	if (TargetingComponent) { TargetingComponent->UnlockTarget(); }
+	bIsDodging = false;
+	bZigZagStepMoving = false;
+	bPaidZigZagStamina = false;
+	ZigZagWaypoints.Reset();
+	ZigZagWaypointIndex = 0;
+	ZigZagTargetActor.Reset();
+}
+
+void AEdenPlayerCharacter::CompleteFreeBlitzArrival()
+{
+	// Free Blitz ends cleanly at the collision-safe destination: NO combat finisher, NO environmental damage/destruction!
+	SetBlitzCrouchPose(false);
+	SetBlitzSpeedBlur(false);
+	CustomTimeDilation = 1.0f;
+	if (UWorld* W = GetWorld())
+	{
+		if (W->GetWorldSettings() && bSavedMinTimeDilation)
+		{
+			W->GetWorldSettings()->MinGlobalTimeDilation = SavedMinGlobalTimeDilation;
+			bSavedMinTimeDilation = false;
+		}
+		UGameplayStatics::SetGlobalTimeDilation(W, 1.0f);
+	}
+	if (bSavedCameraFOV && FollowCamera)
+	{
+		FollowCamera->SetFieldOfView(SavedCameraFOV);
+		bSavedCameraFOV = false;
+	}
+	if (bHasSavedCameraLag && CameraBoom)
+	{
+		CameraBoom->bEnableCameraLag = bSavedCameraLag;
+		CameraBoom->CameraLagSpeed = SavedCameraLagSpeed;
+		bHasSavedCameraLag = false;
+	}
+	if (bHasSavedCameraBoomPose && CameraBoom)
+	{
+		CameraBoom->SocketOffset = SavedCameraSocketOffset;
+		CameraBoom->TargetArmLength = SavedCameraArmLength;
+		bHasSavedCameraBoomPose = false;
+	}
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->GravityScale = SavedGravityScale > 0.05f ? SavedGravityScale : 1.0f;
+		Move->GroundFriction = SavedGroundFriction > 0.5f ? SavedGroundFriction : 8.0f;
+		Move->MaxWalkSpeed = 500.0f;
+	}
+	FEdenHaptics::PlayForActor(this, EEdenHapticProfile::BlitzDash, 1.15f);
+	BlitzState = EEdenBlitzState::Idle;
+	ActiveBlitzMode = EEdenBlitzMode::None;
+	if (TargetingComponent) { TargetingComponent->UnlockTarget(); }
 	bIsDodging = false;
 	bZigZagStepMoving = false;
 	bPaidZigZagStamina = false;
@@ -1106,7 +1081,12 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 			FEdenHaptics::PlayForActor(this, EEdenHapticProfile::ZigZagChargePulse, FMath::Lerp(0.55f, 1.35f, FMath::Clamp(BlitzChargeElapsed / 0.50f, 0.0f, 1.0f)));
 		}
 		FindZigZagBlitzTarget(ZigZagTargetLocation, ZigZagTargetActor, ZigZagTargetDistanceCm);
+		ActiveBlitzMode = ZigZagTargetActor.IsValid() ? EEdenBlitzMode::CombatHostile : EEdenBlitzMode::FreeTraversal;
 		ZigZagRequiredSteps = ComputeBlitzStepCount(ZigZagTargetDistanceCm);
+		if (ActiveBlitzMode == EEdenBlitzMode::FreeTraversal)
+		{
+			ZigZagRequiredSteps = FMath::Clamp(ZigZagRequiredSteps, 2, 8);
+		}
 
 		if (BlitzChargeElapsed >= 0.50f)
 		{
@@ -1171,6 +1151,22 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 			FVector NewLoc = FMath::Lerp(ZigZagSegmentStart, ZigZagActiveTargetWp, EasedT);
 			if (W)
 			{
+				// Collision-aware horizontal obstacle check (prevents clipping through solid walls/buildings/rocks!)
+				FCollisionQueryParams ObsParams(SCENE_QUERY_STAT(ZigZagObstacleCheck), false, this);
+				if (ZigZagTargetActor.IsValid()) { ObsParams.AddIgnoredActor(ZigZagTargetActor.Get()); }
+				FHitResult ObsHit;
+				const FVector CurChest = GetActorLocation() + FVector(0.f, 0.f, 45.f);
+				const FVector NextChest = NewLoc + FVector(0.f, 0.f, 45.f);
+				if (FVector::DistSquared2D(CurChest, NextChest) > 16.0f &&
+					W->LineTraceSingleByChannel(ObsHit, CurChest, NextChest, ECC_WorldStatic, ObsParams))
+				{
+					if (FMath::Abs(ObsHit.ImpactNormal.Z) < 0.45f)
+					{
+						NewLoc.X = ObsHit.ImpactPoint.X + ObsHit.ImpactNormal.X * 48.0f;
+						NewLoc.Y = ObsHit.ImpactPoint.Y + ObsHit.ImpactNormal.Y * 48.0f;
+					}
+				}
+
 				FCollisionQueryParams GndParams(SCENE_QUERY_STAT(ZigZagStepGround), false, this);
 				if (ZigZagTargetActor.IsValid()) { GndParams.AddIgnoredActor(ZigZagTargetActor.Get()); }
 				FHitResult GndHit;
@@ -1187,8 +1183,14 @@ void AEdenPlayerCharacter::UpdateZigZagBlitz(float DeltaTime)
 				bZigZagStepMoving = false;
 				if (ZigZagCompletedSteps >= ZigZagRequiredSteps)
 				{
-					// Final step already landed right in front of the enemy — slash immediately with ZERO extra jump!
-					ExecuteZigZagFinisherStrike();
+					if (ActiveBlitzMode == EEdenBlitzMode::CombatHostile)
+					{
+						ExecuteZigZagFinisherStrike();
+					}
+					else
+					{
+						CompleteFreeBlitzArrival();
+					}
 					return;
 				}
 			}
@@ -1400,8 +1402,8 @@ void AEdenPlayerCharacter::Move(const FInputActionValue& Value)
 
 void AEdenPlayerCharacter::Look(const FInputActionValue& Value)
 {
-	// Keep the elevated dual-subject camera frame locked onto player + enemy during Slow-Mo Blitz
-	if (BlitzState == EEdenBlitzState::SlowMoInput) { return; }
+	// Keep the elevated dual-subject camera frame locked during Combat Blitz; allow smooth aiming in Free Blitz
+	if (BlitzState == EEdenBlitzState::SlowMoInput && ActiveBlitzMode == EEdenBlitzMode::CombatHostile) { return; }
 
 	FVector2D LookAxisVector = Value.Get<FVector2D>();
 
@@ -1464,16 +1466,26 @@ bool AEdenPlayerCharacter::TryAdvanceZigZagStep(int32 DirectionSign)
 	FEdenHaptics::PlayForActor(this, DirectionSign < 0 ? EEdenHapticProfile::ZigZagStepLeft : EEdenHapticProfile::ZigZagStepRight);
 	ZigZagSegmentStart = GetActorLocation();
 	const bool bIsFinalStep = (ZigZagCompletedSteps == ZigZagRequiredSteps - 1);
-	if (bIsFinalStep && ZigZagTargetActor.IsValid())
+	if (bIsFinalStep && ActiveBlitzMode == EEdenBlitzMode::CombatHostile)
 	{
-		const FVector TLoc = ZigZagTargetActor->GetActorLocation();
-		FVector ToT = TLoc - ZigZagSegmentStart;
-		ToT.Z = 0.0f;
-		const FVector Dir = ToT.IsNearlyZero() ? GetActorForwardVector().GetSafeNormal2D() : ToT.GetSafeNormal();
-		const float DistToT = ToT.Size();
-		const float StopDist = FMath::Min(95.0f, DistToT);
-		ZigZagActiveTargetWp = TLoc - Dir * StopDist;
-		ZigZagActiveTargetWp.Z = ZigZagSegmentStart.Z;
+		if (TargetingComponent && TargetingComponent->RefreshLockedTarget())
+		{
+			ZigZagActiveTargetWp = TargetingComponent->GetLockedTarget().SafeDestination;
+		}
+		else if (ZigZagTargetActor.IsValid() && !UEdenTargetingComponent::IsActorDead(ZigZagTargetActor.Get()))
+		{
+			const FVector TLoc = ZigZagTargetActor->GetActorLocation();
+			FVector ToT = TLoc - ZigZagSegmentStart;
+			ToT.Z = 0.0f;
+			const FVector Dir = ToT.IsNearlyZero() ? GetActorForwardVector().GetSafeNormal2D() : ToT.GetSafeNormal();
+			const float StopDist = FMath::Min(95.0f, ToT.Size());
+			ZigZagActiveTargetWp = TLoc - Dir * StopDist;
+			ZigZagActiveTargetWp.Z = ZigZagSegmentStart.Z;
+		}
+		else
+		{
+			ZigZagActiveTargetWp = ZigZagWaypoints.Num() > 0 ? ZigZagWaypoints.Last() : ZigZagSegmentStart;
+		}
 	}
 	else
 	{

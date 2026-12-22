@@ -3,6 +3,7 @@
 // 2. Singularity Gravitational Resistance, Visible Struggle, 5-Attribute Upgrades & Movable Black Hole
 #include "Misc/AutomationTest.h"
 #include "Characters/EdenPlayerCharacter.h"
+#include "Characters/EdenTargetingComponent.h"
 #include "Bosses/EdenBossCharacter.h"
 #include "Magic/EnzzoMagicRules.h"
 #include "Magic/EnzzoGravityField.h"
@@ -162,6 +163,81 @@ bool FEdenSingularityEvolutionTest::RunTest(const FString& Parameters)
 		TestWorld->DestroyWorld(false);
 	}
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FEdenUniversalTargetingDualBlitzTest,
+	"Eden.Magic.UniversalTargetingAndDualBlitz",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FEdenUniversalTargetingDualBlitzTest::RunTest(const FString& Parameters)
+{
+	UWorld* TestWorld = UWorld::CreateWorld(EWorldType::Game, false, TEXT("EdenUniversalTargetingWorld"));
+	if (!TestNotNull(TEXT("Created Universal Targeting world"), TestWorld))
+	{
+		return false;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+
+	AEdenPlayerCharacter* Player = TestWorld->SpawnActor<AEdenPlayerCharacter>(FVector(0.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	if (!TestNotNull(TEXT("Spawned Player"), Player) || !TestNotNull(TEXT("Has TargetingComponent"), Player->TargetingComponent.Get()))
+	{
+		TestWorld->DestroyWorld(false);
+		return false;
+	}
+
+	UEdenTargetingComponent* TC = Player->TargetingComponent;
+
+	// 1) Free Blitz (No enemy present — open horizon): should select WorldLocation at FreeBlitzMaxRangeCm, NEVER fake an enemy!
+	const FEdenTargetInfo FreeSel = TC->UpdateTargeting(FVector(0.f, 0.f, 170.f), FVector(1.f, 0.f, 0.f));
+	TestEqual(TEXT("No enemy -> WorldLocation category"), (int32)FreeSel.Category, (int32)EEdenTargetCategory::WorldLocation);
+	TestEqual(TEXT("No enemy -> Selected state"), (int32)FreeSel.State, (int32)EEdenTargetingState::Selected);
+	TestFalse(TEXT("No enemy -> IsHostileEnemy is false"), FreeSel.IsHostileEnemy());
+	TestTrue(TEXT("Free Blitz caps cleanly at FreeBlitzMaxRangeCm"), FMath::Abs(FreeSel.DistanceCm - TC->FreeBlitzMaxRangeCm) < 25.0f);
+	TestTrue(TEXT("Free Blitz lock succeeds"), TC->LockSelectedTarget());
+	TestEqual(TEXT("Free Blitz Locked state"), (int32)TC->GetLockedTarget().State, (int32)EEdenTargetingState::Locked);
+	TC->UnlockTarget();
+
+	// 2) Friendly hero classification (not hostile!)
+	AEdenPlayerCharacter* AllyHero = TestWorld->SpawnActor<AEdenPlayerCharacter>(FVector(600.f, 0.f, 100.f), FRotator::ZeroRotator, Params);
+	TestEqual(TEXT("Ally hero classified as FriendlyCharacter"),
+		(int32)UEdenTargetingComponent::ClassifyActorCategory(AllyHero, Player),
+		(int32)EEdenTargetCategory::FriendlyCharacter);
+	if (AllyHero) { AllyHero->Destroy(); }
+
+	// 3) Combat Blitz: Hostile Enemy Detected -> Selected -> Locked -> Moving Enemy Refresh -> Target Lost
+	UClass* RealEnemyClass = LoadClass<AActor>(nullptr, TEXT("/Game/Characters/Enemies/BP_EdenEnemy.BP_EdenEnemy_C"));
+	if (!RealEnemyClass) { RealEnemyClass = AEdenBossCharacter::StaticClass(); }
+	AActor* Enemy = TestWorld->SpawnActor<AActor>(RealEnemyClass, FVector(1100.f, 0.f, 100.f), FRotator(0.f, 180.f, 0.f), Params);
+	if (TestNotNull(TEXT("Spawned Real Hostile Enemy"), Enemy))
+	{
+		const FEdenTargetInfo CombatSel = TC->UpdateTargeting(FVector(0.f, 0.f, 170.f), FVector(1.f, 0.f, 0.f));
+		TestTrue(TEXT("Detected list populated"), TC->GetDetectedTargets().Num() >= 1);
+		TestTrue(TEXT("Selected hostile enemy"), CombatSel.IsHostileEnemy() && CombatSel.Actor.Get() == Enemy);
+		TestEqual(TEXT("Selected state"), (int32)CombatSel.State, (int32)EEdenTargetingState::Selected);
+		TestTrue(TEXT("SafeDestination stops ~95cm in front of enemy"), FMath::Abs(CombatSel.SafeDestination.X - (1100.f - TC->CombatStandOffCm)) < 25.0f);
+
+		TestTrue(TEXT("Lock onto hostile enemy"), TC->LockSelectedTarget());
+		TestEqual(TEXT("Locked state"), (int32)TC->GetLockedTarget().State, (int32)EEdenTargetingState::Locked);
+
+		// Moving enemy refresh: move enemy 400 cm further away and confirm SafeDestination updates!
+		Enemy->SetActorLocation(FVector(1500.f, 0.f, 100.f));
+		TestTrue(TEXT("RefreshLockedTarget tracks moving enemy"), TC->RefreshLockedTarget());
+		TestTrue(TEXT("Updated SafeDestination tracks moved enemy"), FMath::Abs(TC->GetLockedTarget().SafeDestination.X - (1500.f - TC->CombatStandOffCm)) < 25.0f);
+
+		// Target lost mid-Blitz: hide/destroy enemy and verify RefreshLockedTarget gracefully reports false
+		Enemy->SetActorHiddenInGame(true);
+		TestFalse(TEXT("RefreshLockedTarget detects lost/hidden target gracefully"), TC->RefreshLockedTarget());
+
+		Enemy->Destroy();
+	}
+
+	TC->UnlockTarget();
+	Player->Destroy();
+	TestWorld->DestroyWorld(false);
 	return true;
 }
 

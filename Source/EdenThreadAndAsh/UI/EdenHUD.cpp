@@ -1012,26 +1012,28 @@ void AEdenHUD::DrawHUD()
 	const float CX = Canvas->SizeX * 0.5f;
 	const float CY = Canvas->SizeY * 0.30f;
 
-	// Draw 3D-projected golden lock-on reticle over the aimed enemy during Charging & Slow-Mo!
-	if ((S.State == EEdenBlitzState::Charging || S.State == EEdenBlitzState::SlowMoInput) && S.bHasEnemyTarget)
+	// Draw 3D-projected reticle: golden [LOCKED] on hostile enemy (Combat Blitz), cyan [BLITZ POINT] on Free Blitz destination!
+	if (S.State == EEdenBlitzState::Charging || S.State == EEdenBlitzState::SlowMoInput)
 	{
-		const FVector Proj = Canvas->Project(S.TargetWorldLocation + FVector(0.f, 0.f, 95.f));
+		const FVector MarkerPos = S.bHasEnemyTarget ? (S.TargetWorldLocation + FVector(0.f, 0.f, 95.f)) : S.TargetWorldLocation;
+		const FVector Proj = Canvas->Project(MarkerPos);
 		if (Proj.Z > 0.0f)
 		{
 			const float RX = Proj.X;
 			const float RY = Proj.Y;
-			const float Sz = 28.0f;
-			const FLinearColor Gold(1.0f, 0.85f, 0.14f, 0.95f);
-			// Corner brackets around the locked target
-			DrawRect(Gold, RX - Sz, RY - Sz, 14.0f, 3.0f);
-			DrawRect(Gold, RX - Sz, RY - Sz, 3.0f, 14.0f);
-			DrawRect(Gold, RX + Sz - 14.0f, RY - Sz, 14.0f, 3.0f);
-			DrawRect(Gold, RX + Sz - 3.0f, RY - Sz, 3.0f, 14.0f);
-			DrawRect(Gold, RX - Sz, RY + Sz - 3.0f, 14.0f, 3.0f);
-			DrawRect(Gold, RX - Sz, RY + Sz - 14.0f, 3.0f, 14.0f);
-			DrawRect(Gold, RX + Sz - 14.0f, RY + Sz - 3.0f, 14.0f, 3.0f);
-			DrawRect(Gold, RX + Sz - 3.0f, RY + Sz - 14.0f, 3.0f, 14.0f);
-			DrawText(TEXT("LOCKED"), Gold, RX - 28.0f, RY - Sz - 18.0f, Font, 1.0f);
+			const float Sz = S.bHasEnemyTarget ? 28.0f : 20.0f;
+			const FLinearColor ReticleCol = S.bHasEnemyTarget
+				? FLinearColor(1.0f, 0.85f, 0.14f, 0.95f)
+				: FLinearColor(0.32f, 0.88f, 1.0f, 0.90f);
+			DrawRect(ReticleCol, RX - Sz, RY - Sz, 12.0f, 3.0f);
+			DrawRect(ReticleCol, RX - Sz, RY - Sz, 3.0f, 12.0f);
+			DrawRect(ReticleCol, RX + Sz - 12.0f, RY - Sz, 12.0f, 3.0f);
+			DrawRect(ReticleCol, RX + Sz - 3.0f, RY - Sz, 3.0f, 12.0f);
+			DrawRect(ReticleCol, RX - Sz, RY + Sz - 3.0f, 12.0f, 3.0f);
+			DrawRect(ReticleCol, RX - Sz, RY + Sz - 12.0f, 3.0f, 12.0f);
+			DrawRect(ReticleCol, RX + Sz - 12.0f, RY + Sz - 3.0f, 12.0f, 3.0f);
+			DrawRect(ReticleCol, RX + Sz - 3.0f, RY + Sz - 12.0f, 3.0f, 12.0f);
+			DrawText(S.bHasEnemyTarget ? TEXT("LOCKED") : TEXT("BLITZ POINT"), ReticleCol, RX - 32.0f, RY - Sz - 18.0f, Font, 1.0f);
 		}
 	}
 
@@ -1099,9 +1101,9 @@ void AEdenHUD::DrawHUD()
 		DrawRect(FLinearColor(1.0f, 0.84f, 0.18f, 0.95f), X, Y + PanelH - 4.0f, PanelW, 4.0f);
 
 		const float DistFeet = S.TargetDistanceCm / 30.48f;
-		const FString Header = S.bHasEnemyTarget
-			? FString::Printf(TEXT("ZIG-ZAG BLITZ  —  LOCKED: %s  (%.0f FT • %d STEPS)"), *S.TargetDisplayName, DistFeet, S.RequiredSteps)
-			: FString::Printf(TEXT("ZIG-ZAG BLITZ  —  NO TARGET LOCKED  (%.0f FT • %d STEPS)"), DistFeet, S.RequiredSteps);
+		const FString Header = (S.Mode == EEdenBlitzMode::CombatHostile && S.bHasEnemyTarget)
+			? FString::Printf(TEXT("COMBAT BLITZ  —  LOCKED: %s  (%.0f FT • %d STEPS)"), *S.TargetDisplayName, DistFeet, S.RequiredSteps)
+			: FString::Printf(TEXT("FREE BLITZ  —  %s  (%.0f FT • %d STEPS)"), S.TargetDisplayName.IsEmpty() ? TEXT("WORLD POINT") : *S.TargetDisplayName, DistFeet, S.RequiredSteps);
 		DrawText(Header, FLinearColor(1.0f, 0.92f, 0.45f, 1.0f), X + 22.0f, Y + 12.0f, Font, 1.15f);
 
 		// Big flashing active direction prompt
